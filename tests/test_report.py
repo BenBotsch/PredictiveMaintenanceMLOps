@@ -174,6 +174,20 @@ def test_captions_write_numbers_as_in_their_language(evaluation: report.Evaluati
     assert "0," in figures.captions("threshold", evaluation)["de"].alt
 
 
+def test_importance_alt_text_gives_the_value_of_every_input(
+    evaluation: report.Evaluation,
+) -> None:
+    captions = figures.captions("importance", evaluation)
+
+    values = [f"{item.mean:.2f}" for item in evaluation.importance]
+    english = captions["en"].alt.removesuffix(".").split(": ", 1)[1].split("; ")
+    german = captions["de"].alt.removesuffix(".").split(": ", 1)[1].split("; ")
+    assert [item.rsplit(" ", 1)[1] for item in english] == values
+    assert [item.rsplit(" ", 1)[1].replace(",", ".") for item in german] == values
+    assert any(item.startswith("torque ") for item in english)
+    assert any(item.startswith("Drehmoment ") for item in german)
+
+
 def test_every_text_exists_in_each_language() -> None:
     english = set(figures.TEXT["en"])
     for code in figures.LANGUAGES:

@@ -150,15 +150,15 @@ TEXT: dict[str, dict[str, str]] = {
         "importance.title": "Torque carries the most signal",
         "importance.subtitle": "Drop in test PR-AUC when one input is shuffled "
         "(mean ± sd over 10 repeats).",
-        "importance.alt": "Permutation importance: {top} matters most, {bottom} hardly at all.",
+        "importance.alt": "Permutation importance as drop in test PR-AUC: {values}.",
         "drift.title": "A miscalibrated torque sensor raises a drift alert",
         "drift.subtitle": "Population stability index per input against the training data, "
         "log scale.",
         "drift.warn": "warn ≥ {limit}",
         "drift.alert": "alert ≥ {limit}",
         "drift.alt": "Population stability index per input on a log scale with warn and alert "
-        "zones: at most {test} on test data, {worst} for torque after a {shift} Nm sensor "
-        "offset, {zone}.",
+        "zones: at most {test} on test data, {worst} for torque after a sensor offset "
+        "of {shift} Nm, {zone}.",
         "drift.zone_alert": "inside the alert zone",
         "drift.zone_warn": "inside the warn zone",
         "drift.zone_none": "below the warn limit",
@@ -225,8 +225,7 @@ TEXT: dict[str, dict[str, str]] = {
         "importance.title": "Das Drehmoment trägt das meiste Signal",
         "importance.subtitle": "Rückgang der Test-PR-AUC, wenn ein Eingang permutiert wird "
         "(Mittel ± SD über 10 Wiederholungen).",
-        "importance.alt": "Permutationswichtigkeit: {top} ist am wichtigsten, {bottom} spielt "
-        "kaum eine Rolle.",
+        "importance.alt": "Permutationswichtigkeit als Rückgang der Test-PR-AUC: {values}.",
         "drift.title": "Ein falsch kalibrierter Drehmomentsensor löst Drift-Alarm aus",
         "drift.subtitle": "Population Stability Index je Eingang gegenüber den Trainingsdaten, "
         "logarithmische Skala.",
@@ -813,11 +812,13 @@ def _alt_modes(ev: Evaluation) -> str:
 
 
 def _alt_importance(ev: Evaluation) -> str:
-    ranked = sorted(ev.importance, key=lambda item: item.mean)
-    top, bottom = (_short(feature_label(i.feature)) for i in (ranked[-1], ranked[0]))
-    if figkit.language() == "en":
-        top, bottom = top.lower(), bottom.lower()
-    return text("importance.alt", top=top, bottom=bottom)
+    items = []
+    for item in ev.importance:
+        label = _short(feature_label(item.feature))
+        if figkit.language() == "en":
+            label = label.lower()
+        items.append(f"{label} {number(item.mean, '.2f')}")
+    return text("importance.alt", values="; ".join(items))
 
 
 def _alt_drift(ev: Evaluation) -> str:

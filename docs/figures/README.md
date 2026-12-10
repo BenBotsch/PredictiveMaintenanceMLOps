@@ -47,8 +47,8 @@ not from a copy.
 | `confusion` | Confusion matrix on 1,500 test operations: 37 failures found, 14 missed, 2 false alarms, 1,447 correct negatives. |
 | `threshold` | Precision, recall and F1 over the decision threshold; F1 is flat over a wide range, the served threshold 0.781 is marked with precision 0.97, recall 0.73 and F1 0.83. |
 | `failure-modes` | Recall by failure mode with 95% Wilson intervals: heat dissipation 13 of 13, overstrain 16 of 18, power 11 of 18, tool wear 1 of 4, no recorded mode 0 of 2, no random failure in the test split. |
-| `importance` | Permutation importance: torque matters most, product type hardly at all. |
-| `drift` | Population stability index per input on a log scale with warn and alert zones: below 0.01 on test data, 0.59 for torque after an 8 Nm sensor offset, inside the alert zone. |
+| `importance` | Permutation importance as drop in test PR-AUC: torque 0.77; rotational speed 0.49; air temperature 0.48; process temperature 0.35; tool wear 0.34; product type 0.04. |
+| `drift` | Population stability index per input on a log scale with warn and alert zones: at most 0.008 on test data, 0.59 for torque after a sensor offset of 8 Nm, inside the alert zone. |
 
 ## Embedding
 

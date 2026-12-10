@@ -154,7 +154,7 @@ the inputs.
 <p><strong>Torque carries the most signal.</strong> Drop in test PR-AUC when one input is shuffled (mean ± sd over 10 repeats).</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/importance.en-dark.svg">
-  <img src="docs/figures/page/importance.en.svg" alt="Permutation importance: torque matters most, product type hardly at all.">
+  <img src="docs/figures/page/importance.en.svg" alt="Permutation importance as drop in test PR-AUC: torque 0.77; rotational speed 0.49; air temperature 0.48; process temperature 0.35; tool wear 0.34; product type 0.04.">
 </picture>
 
 | Input | PR-AUC drop when shuffled |
@@ -195,7 +195,7 @@ The [model card](docs/model_card.md) sums up purpose, data, metrics and limits i
 <p><strong>A miscalibrated torque sensor raises a drift alert.</strong> Population stability index per input against the training data, log scale.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/drift.en-dark.svg">
-  <img src="docs/figures/page/drift.en.svg" alt="Population stability index per input on a log scale with warn and alert zones: at most 0.008 on test data, 0.59 for torque after a 8 Nm sensor offset, inside the alert zone.">
+  <img src="docs/figures/page/drift.en.svg" alt="Population stability index per input on a log scale with warn and alert zones: at most 0.008 on test data, 0.59 for torque after a sensor offset of 8 Nm, inside the alert zone.">
 </picture>
 
 The bundle keeps the decile edges of every numeric feature in the training data. `/drift` and
