@@ -6,7 +6,7 @@ for a light and a dark page, with a transparent background, so one file fits eve
 its mode. Every chart has the same 6.4 in canvas, so text has the same size in all of them:
 
 ```text
-<name>.svg        light page, for the web and the README
+<name>.svg        light page, with its title, for documents without a caption
 <name>-dark.svg   dark page
 <name>.png        light page, 250 dpi and 1600 px wide, for slides and tools without SVG
 <name>-dark.png   dark page
@@ -52,14 +52,23 @@ not from a copy.
 
 ## Embedding
 
-A README on GitHub picks the file from the reader's colour scheme:
+A README on GitHub picks the file from the reader's colour scheme. The project README shows the
+English files of `page/` with title and subtitle as text above them. `figkit embed` prints the HTML
+with the alt text of `figures.json`:
+
+```sh
+uv run figkit embed docs/figures/page pr-curves --language en
+```
 
 ```html
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/pr-curves-dark.svg">
-  <img src="docs/figures/pr-curves.svg" alt="Precision-recall curves of four candidates; gradient boosting with physical features is highest.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pr-curves.en-dark.svg">
+  <img src="docs/figures/page/pr-curves.en.svg" alt="Precision-recall curves of four candidates on validation data. Boosting + features is highest with PR-AUC 0.859, the logistic models are dashed and dotted.">
 </picture>
 ```
+
+After a run that changes the figures, replace the blocks in the README; `tests/test_readme.py` fails
+until title, subtitle and HTML match the manifest.
 
 A website takes the SVGs the same way; the browser reads their size from the file. Social
 preview, in the page `<head>`:

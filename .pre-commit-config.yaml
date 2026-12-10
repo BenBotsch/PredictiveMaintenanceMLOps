@@ -12,6 +12,12 @@ repos:
       - id: check-toml
       - id: check-added-large-files
         args: ["--maxkb=500"]
+  # Same version as figurekit in uv.lock.
+  - repo: https://github.com/BenBotsch/FigureKit
+    rev: v1.3.0
+    hooks:
+      - id: figkit-check
+        args: [docs/figures, docs/figures/page]
   - repo: local
     hooks:
       # The project's own ruff and mypy, so the versions match uv.lock.
