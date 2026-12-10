@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import matplotlib
 import numpy as np
 import pandas as pd
 import pytest
@@ -113,6 +114,10 @@ def test_latency_measures_both_batch_sizes(served: bundle.Bundle) -> None:
 
     assert [t.batch for t in timings] == [1, 1000]
     assert all(0 < t.median_ms <= t.p95_ms for t in timings)
+
+
+def test_figures_need_no_window_system() -> None:
+    assert matplotlib.get_backend().lower() == "agg"
 
 
 def test_figures_are_written_in_both_themes_as_transparent_svg_and_png(

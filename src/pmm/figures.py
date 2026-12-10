@@ -19,6 +19,7 @@ from functools import partial
 from pathlib import Path
 
 import figkit
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from figkit import Theme, number
@@ -30,6 +31,10 @@ from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 from pmm.drift import ALERT, WARN
 from pmm.report import LABELS, MODE_NAMES, TORQUE_SHIFT_NM, Evaluation
+
+# This module only writes files. figkit leaves the backend alone, and the default one on a desktop
+# opens a window per figure, which needs a working Tk.
+matplotlib.use("Agg")
 
 # Colour follows the candidate, not its rank: the registered model always gets the first slot.
 CANDIDATE_SLOT = {
@@ -872,8 +877,9 @@ def _page_draw(draw: Draw, ev: Evaluation, _language: str, theme: Theme) -> Figu
 def render(ev: Evaluation, directory: Path) -> list[Path]:
     """Write all figures in both themes to ``directory / "figures"`` and the page files.
 
-    The README files are English with their titles. ``figures/page`` holds every chart without
-    its title in each language as SVG, and ``figures.json`` with the texts for the portfolio.
+    The files in ``figures`` are English with their titles. ``figures/page`` holds every chart
+    without its title in each language as SVG, and ``figures.json`` with the texts, for the README
+    and the portfolio.
 
     Returns:
         The written files.

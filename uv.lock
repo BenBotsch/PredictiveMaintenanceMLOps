@@ -453,13 +453,17 @@ wheels = [
 ]
 
 [[package]]
-name = "figkit"
-version = "0.2.1"
-source = { git = "https://github.com/BenBotsch/FigureKit?rev=v0.2.1#a4dce03ca8490c6d9b7bc525ee9a85b95bbb8702" }
+name = "figurekit"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pillow" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/15/e8/aab9bb3e1395e4a3ad71a2cf1af3108d1eddc563fa909f5c7d28c740cc90/figurekit-1.3.0.tar.gz", hash = "sha256:87f61b8c37dfaf00065fabd92325e4e63ba16395d0e5eb7e971e5e0a699fb109", size = 963900, upload-time = "2026-12-10T13:00:10.912Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b2/89/ecf1eb9a62e6f5ee7d44d5146d0144981d0c1b08e99253c289a1ac1eb071/figurekit-1.3.0-py3-none-any.whl", hash = "sha256:280cf9e58eb8ca6acee272c8a3ebfa5a56aeb913a8b1549ed3b7bf3f2ac00cf7", size = 274641, upload-time = "2026-12-10T13:00:09.454Z" },
 ]
 
 [[package]]
@@ -1219,7 +1223,7 @@ dev = [
     { name = "ruff" },
 ]
 report = [
-    { name = "figkit" },
+    { name = "figurekit" },
 ]
 train = [
     { name = "mlflow" },
@@ -1247,7 +1251,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1" },
     { name = "ruff", specifier = ">=0.11" },
 ]
-report = [{ name = "figkit", git = "https://github.com/BenBotsch/FigureKit?rev=v0.2.1" }]
+report = [{ name = "figurekit", specifier = ">=1.3" }]
 train = [{ name = "mlflow", specifier = ">=3.1" }]
 
 [[package]]
