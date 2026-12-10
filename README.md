@@ -29,8 +29,7 @@ docker build   serving image without MLflow, matplotlib and training data
 
 ## Architecture
 
-**From pinned data to a monitored API.** Training writes to MLflow, serving reads only the exported bundle.
-
+<p><strong>From pinned data to a monitored API.</strong> Training writes to MLflow, serving reads only the exported bundle.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pipeline.en-dark.svg">
   <img src="docs/figures/page/pipeline.en.svg" alt="Training lane from pinned data through MLflow runs and registry to an exported bundle, serving lane where a FastAPI container loads only the bundle.">
@@ -62,8 +61,7 @@ are stored in [results/report.json](results/report.json) and
 
 ### Model selection
 
-**Boosted trees with physics features win on validation.** Interpolated precision per candidate, the highest PR-AUC is registered.
-
+<p><strong>Boosted trees with physics features win on validation.</strong> Interpolated precision per candidate, the highest PR-AUC is registered.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pr-curves.en-dark.svg">
   <img src="docs/figures/page/pr-curves.en.svg" alt="Precision-recall curves of four candidates on validation data. Boosting + features is highest with PR-AUC 0.859, the logistic models are dashed and dotted.">
@@ -83,8 +81,7 @@ cannot express.
 
 ### Test metrics with uncertainty
 
-**Test metrics with 95% bootstrap intervals.** 1,500 unseen rows with only 51 failures, so the intervals are wide.
-
+<p><strong>Test metrics with 95% bootstrap intervals.</strong> 1,500 unseen rows with only 51 failures, so the intervals are wide.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/test-metrics.en-dark.svg">
   <img src="docs/figures/page/test-metrics.en.svg" alt="Five test metrics with 95% bootstrap intervals: PR-AUC 0.882, ROC-AUC 0.973, Precision 0.949, Recall 0.725, F1 0.822.">
@@ -105,8 +102,7 @@ compatible with this test split.
 
 ### Errors at the served threshold
 
-**37 of 51 failures found, 2 false alarms.** Test split at threshold 0.781, chosen on validation data.
-
+<p><strong>37 of 51 failures found, 2 false alarms.</strong> Test split at threshold 0.781, chosen on validation data.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/confusion.en-dark.svg">
   <img src="docs/figures/page/confusion.en.svg" alt="Confusion matrix on 1,500 test operations: 37 failures found, 14 missed, 2 false alarms, 1,447 correct negatives.">
@@ -117,8 +113,7 @@ operations. Missed failures (14) outnumber false alarms by seven to one, which i
 direction to tune if a missed failure is cheap and an unnecessary stop is expensive, and the wrong
 one otherwise.
 
-**The threshold trades missed failures against false alarms.** Validation split, serving uses the threshold with the highest F1.
-
+<p><strong>The threshold trades missed failures against false alarms.</strong> Validation split, serving uses the threshold with the highest F1.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/threshold.en-dark.svg">
   <img src="docs/figures/page/threshold.en.svg" alt="Precision, recall and F1 over the decision threshold. F1 is flat over a wide range, the served threshold 0.781 is marked with precision 0.97, recall 0.73 and F1 0.83.">
@@ -131,8 +126,7 @@ would not need a new model.
 
 ### Which failures are found
 
-**Rule-based failures are found, tool wear mostly is not.** Share of test failures flagged per mode, with 95% Wilson interval.
-
+<p><strong>Rule-based failures are found, tool wear mostly is not.</strong> Share of test failures flagged per mode, with 95% Wilson interval.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/failure-modes.en-dark.svg">
   <img src="docs/figures/page/failure-modes.en.svg" alt="Recall by failure mode with 95% Wilson intervals: tool wear 1 of 4, heat dissipation 13 of 13, power 11 of 18, overstrain 16 of 18, no random failure in the test split, no mode recorded 0 of 2.">
@@ -157,8 +151,7 @@ the inputs.
 
 ### What the model uses
 
-**Torque carries the most signal.** Drop in test PR-AUC when one input is shuffled (mean ± sd over 10 repeats).
-
+<p><strong>Torque carries the most signal.</strong> Drop in test PR-AUC when one input is shuffled (mean ± sd over 10 repeats).</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/importance.en-dark.svg">
   <img src="docs/figures/page/importance.en.svg" alt="Permutation importance: torque matters most, product type hardly at all.">
@@ -199,8 +192,7 @@ The [model card](docs/model_card.md) sums up purpose, data, metrics and limits i
 
 ## Drift
 
-**A miscalibrated torque sensor raises a drift alert.** Population stability index per input against the training data, log scale.
-
+<p><strong>A miscalibrated torque sensor raises a drift alert.</strong> Population stability index per input against the training data, log scale.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/drift.en-dark.svg">
   <img src="docs/figures/page/drift.en.svg" alt="Population stability index per input on a log scale with warn and alert zones: at most 0.008 on test data, 0.59 for torque after a 8 Nm sensor offset, inside the alert zone.">

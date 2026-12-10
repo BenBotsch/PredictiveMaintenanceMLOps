@@ -454,16 +454,16 @@ wheels = [
 
 [[package]]
 name = "figurekit"
-version = "1.3.0"
+version = "1.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
     { name = "pillow" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/15/e8/aab9bb3e1395e4a3ad71a2cf1af3108d1eddc563fa909f5c7d28c740cc90/figurekit-1.3.0.tar.gz", hash = "sha256:87f61b8c37dfaf00065fabd92325e4e63ba16395d0e5eb7e971e5e0a699fb109", size = 963900, upload-time = "2026-12-10T13:00:10.912Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/9a/dd5c5cc6a3d12f9e9e2cc0d90b534c3439e783bf9df5605b8e1f36d60dec/figurekit-1.4.0.tar.gz", hash = "sha256:680e4afdd0b3401d07d69452b014924ce061a7f7fc00ac09ce4673a75327e7ee", size = 964686, upload-time = "2026-12-10T14:34:50.676Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b2/89/ecf1eb9a62e6f5ee7d44d5146d0144981d0c1b08e99253c289a1ac1eb071/figurekit-1.3.0-py3-none-any.whl", hash = "sha256:280cf9e58eb8ca6acee272c8a3ebfa5a56aeb913a8b1549ed3b7bf3f2ac00cf7", size = 274641, upload-time = "2026-12-10T13:00:09.454Z" },
+    { url = "https://files.pythonhosted.org/packages/23/e2/3e90039dd7edc03b194f1ef33e3327769a6fc7a2b4885aa5e0b0bfb45645/figurekit-1.4.0-py3-none-any.whl", hash = "sha256:d1848fbca776b518d855dd330556b40debb42bbb5fb00d774fd75813e037cfaa", size = 275105, upload-time = "2026-12-10T14:34:48.986Z" },
 ]
 
 [[package]]
@@ -1251,7 +1251,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=7.1" },
     { name = "ruff", specifier = ">=0.11" },
 ]
-report = [{ name = "figurekit", specifier = ">=1.3" }]
+report = [{ name = "figurekit", specifier = ">=1.4" }]
 train = [{ name = "mlflow", specifier = ">=3.1" }]
 
 [[package]]

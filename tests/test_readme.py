@@ -16,7 +16,5 @@ def test_readme_shows_every_figure_with_the_texts_of_the_manifest(
     manifest = json.loads((page / "figures.json").read_text(encoding="utf-8"))
 
     for figure in manifest["figures"]:
-        assert main(["embed", str(page), figure["name"], "--language", "en"]) == 0
-        picture = capsys.readouterr().out
-        caption = f"**{figure['title']['en']}.** {figure['subtitle']['en']}"
-        assert f"{caption}\n\n{picture}" in readme, figure["name"]
+        assert main(["embed", str(page), figure["name"], "--language", "en", "--caption"]) == 0
+        assert capsys.readouterr().out in readme, figure["name"]

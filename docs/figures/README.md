@@ -54,13 +54,14 @@ not from a copy.
 
 A README on GitHub picks the file from the reader's colour scheme. The project README shows the
 English files of `page/` with title and subtitle as text above them. `figkit embed` prints the HTML
-with the alt text of `figures.json`:
+with the texts of `figures.json`:
 
 ```sh
-uv run figkit embed docs/figures/page pr-curves --language en
+uv run figkit embed docs/figures/page pr-curves --language en --caption
 ```
 
 ```html
+<p><strong>Boosted trees with physics features win on validation.</strong> Interpolated precision per candidate, the highest PR-AUC is registered.</p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pr-curves.en-dark.svg">
   <img src="docs/figures/page/pr-curves.en.svg" alt="Precision-recall curves of four candidates on validation data. Boosting + features is highest with PR-AUC 0.859, the logistic models are dashed and dotted.">
