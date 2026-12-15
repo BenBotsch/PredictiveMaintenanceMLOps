@@ -47,7 +47,7 @@ L 449.501602 182.664
 L 449.501602 10.8 
 L 376.350087 10.8 
 z
-" clip-path="url(#pc447ffcdbc)" style="fill: #d03b3b; opacity: 0.1"/>
+" clip-path="url(#pc447ffcdbc)" style="fill: #d03b3b; opacity: 0.14"/>
    </g>
    <g id="matplotlib.axis_1">
     <g id="xtick_1">
@@ -1299,7 +1299,7 @@ L 449.501602 182.664
    </g>
    <g id="text_12">
     <!-- Warnung -->
-    <g style="fill: #a6abba" transform="translate(332.06062 19.95864) scale(0.08 -0.08)">
+    <g style="fill: #eceef3" transform="translate(331.999565 20.24) scale(0.08 -0.08)">
      <use xlink:href="#BricolageGrotesque-Regular-91"/>
      <use xlink:href="#BricolageGrotesque-Regular-a3" transform="translate(91.5 0)"/>
      <use xlink:href="#BricolageGrotesque-Regular-114" transform="translate(147.40625 0)"/>
@@ -1309,7 +1309,7 @@ L 449.501602 182.664
      <use xlink:href="#BricolageGrotesque-Regular-d7" transform="translate(365.90625 0)"/>
     </g>
     <!-- ≥ 0,1 -->
-    <g style="fill: #a6abba" transform="translate(332.06062 29.55864) scale(0.08 -0.08)">
+    <g style="fill: #eceef3" transform="translate(331.999565 29.84) scale(0.08 -0.08)">
      <defs>
       <path id="BricolageGrotesque-Regular-212" d="M 390 1555 
 L 390 2163 
@@ -1338,7 +1338,7 @@ z
    </g>
    <g id="text_13">
     <!-- Alarm -->
-    <g style="fill: #a6abba" transform="translate(380.411141 19.95864) scale(0.08 -0.08)">
+    <g style="fill: #eceef3" transform="translate(380.350087 20.24) scale(0.08 -0.08)">
      <defs>
       <path id="BricolageGrotesque-Regular-1" d="M 192 0 
 L 1677 4224 
@@ -1365,7 +1365,7 @@ z
      <use xlink:href="#BricolageGrotesque-Regular-f3" transform="translate(186.5 0)"/>
     </g>
     <!-- ≥ 0,25 -->
-    <g style="fill: #a6abba" transform="translate(380.411141 29.55864) scale(0.08 -0.08)">
+    <g style="fill: #eceef3" transform="translate(380.350087 29.84) scale(0.08 -0.08)">
      <use xlink:href="#BricolageGrotesque-Regular-212"/>
      <use xlink:href="#BricolageGrotesque-Regular-1a4" transform="translate(51 0)"/>
      <use xlink:href="#BricolageGrotesque-Regular-14a" transform="translate(76.40625 0)"/>

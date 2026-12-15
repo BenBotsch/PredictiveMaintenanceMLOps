@@ -202,6 +202,10 @@ def test_wilson_interval_stays_inside_zero_and_one_for_few_cases() -> None:
     assert low == 0
     assert 0 < high < 1
     assert figures.wilson(13, 13)[1] == 1
+    for total in range(1, 60):
+        for detected in (0, total):
+            low, high = figures.wilson(detected, total)
+            assert low <= detected / total <= high
     with pytest.raises(ValueError, match="at least one case"):
         figures.wilson(0, 0)
 
