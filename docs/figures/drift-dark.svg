@@ -47,7 +47,7 @@ L 449.357813 214.144
 L 449.357813 42.28 
 L 375.21197 42.28 
 z
-" clip-path="url(#pd8316bb8ec)" style="fill: #d03b3b; opacity: 0.1"/>
+" clip-path="url(#pd8316bb8ec)" style="fill: #d03b3b; opacity: 0.14"/>
    </g>
    <g id="matplotlib.axis_1">
     <g id="xtick_1">
@@ -1453,7 +1453,7 @@ z
    </g>
    <g id="text_13">
     <!-- warn ≥ 0.1 -->
-    <g style="fill: #a6abba" transform="translate(330.32049 51.43864) scale(0.08 -0.08)">
+    <g style="fill: #eceef3" transform="translate(330.204235 51.72) scale(0.08 -0.08)">
      <defs>
       <path id="BricolageGrotesque-Regular-212" d="M 390 1555 
 L 390 2163 
@@ -1487,7 +1487,7 @@ z
    </g>
    <g id="text_14">
     <!-- alert ≥ 0.25 -->
-    <g style="fill: #a6abba" transform="translate(379.328226 51.43864) scale(0.08 -0.08)">
+    <g style="fill: #eceef3" transform="translate(379.21197 51.72) scale(0.08 -0.08)">
      <use xlink:href="#BricolageGrotesque-Regular-a3"/>
      <use xlink:href="#BricolageGrotesque-Regular-ee" transform="translate(55.90625 0)"/>
      <use xlink:href="#BricolageGrotesque-Regular-c5" transform="translate(80.90625 0)"/>

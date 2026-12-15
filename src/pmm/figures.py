@@ -19,6 +19,7 @@ from functools import partial
 from pathlib import Path
 
 import figkit
+import matplotlib
 import matplotlib.pyplot as plt
 import numpy as np
 from figkit import Theme, number
@@ -30,6 +31,10 @@ from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 from pmm.drift import ALERT, WARN
 from pmm.report import LABELS, MODE_NAMES, TORQUE_SHIFT_NM, Evaluation
+
+# This module only writes files. figkit leaves the backend alone, and the default one on a desktop
+# opens a window per figure, which needs a working Tk.
+matplotlib.use("Agg")
 
 # Colour follows the candidate, not its rank: the registered model always gets the first slot.
 CANDIDATE_SLOT = {
@@ -145,15 +150,15 @@ TEXT: dict[str, dict[str, str]] = {
         "importance.title": "Torque carries the most signal",
         "importance.subtitle": "Drop in test PR-AUC when one input is shuffled "
         "(mean ± sd over 10 repeats).",
-        "importance.alt": "Permutation importance: {top} matters most, {bottom} hardly at all.",
+        "importance.alt": "Permutation importance as drop in test PR-AUC: {values}.",
         "drift.title": "A miscalibrated torque sensor raises a drift alert",
         "drift.subtitle": "Population stability index per input against the training data, "
         "log scale.",
         "drift.warn": "warn ≥ {limit}",
         "drift.alert": "alert ≥ {limit}",
         "drift.alt": "Population stability index per input on a log scale with warn and alert "
-        "zones: at most {test} on test data, {worst} for torque after a {shift} Nm sensor "
-        "offset, {zone}.",
+        "zones: at most {test} on test data, {worst} for torque after a sensor offset "
+        "of {shift} Nm, {zone}.",
         "drift.zone_alert": "inside the alert zone",
         "drift.zone_warn": "inside the warn zone",
         "drift.zone_none": "below the warn limit",
@@ -220,8 +225,7 @@ TEXT: dict[str, dict[str, str]] = {
         "importance.title": "Das Drehmoment trägt das meiste Signal",
         "importance.subtitle": "Rückgang der Test-PR-AUC, wenn ein Eingang permutiert wird "
         "(Mittel ± SD über 10 Wiederholungen).",
-        "importance.alt": "Permutationswichtigkeit: {top} ist am wichtigsten, {bottom} spielt "
-        "kaum eine Rolle.",
+        "importance.alt": "Permutationswichtigkeit als Rückgang der Test-PR-AUC: {values}.",
         "drift.title": "Ein falsch kalibrierter Drehmomentsensor löst Drift-Alarm aus",
         "drift.subtitle": "Population Stability Index je Eingang gegenüber den Trainingsdaten, "
         "logarithmische Skala.",
@@ -276,7 +280,8 @@ def wilson(detected: int, total: int, z: float = 1.96) -> tuple[float, float]:
     scale = 1 + z**2 / total
     centre = (share + z**2 / (2 * total)) / scale
     half = z * math.sqrt(share * (1 - share) / total + z**2 / (4 * total**2)) / scale
-    return max(0.0, centre - half), min(1.0, centre + half)
+    # At 0 % and 100 % rounding can put a limit just past the share, which is always inside.
+    return max(0.0, min(share, centre - half)), min(1.0, max(share, centre + half))
 
 
 def _arrow(ax: Axes, start: tuple[float, float], end: tuple[float, float], theme: Theme) -> None:
@@ -373,12 +378,15 @@ def test_metrics(ev: Evaluation, theme: Theme) -> Figure:
             "metrics.subtitle", rows=number(ev.test_rows, ","), failures=ev.test_failures
         ),
     )
-    items = list(reversed(ev.intervals))
-    colour = theme.series[0]
-    for y, item in enumerate(items):
-        ax.plot([item.low, item.high], [y, y], color=colour, linewidth=3, alpha=0.35)
-        ax.plot(item.value, y, "o", markersize=7, color=colour)
-        figkit.value(ax, item.high + 0.012, y, number(item.value, ".3f"), theme, va="center")
+    figkit.interval_plot(
+        ax,
+        [i.value for i in ev.intervals],
+        [(i.low, i.high) for i in ev.intervals],
+        theme,
+        names=[LABELS[i.metric] for i in ev.intervals],
+        fmt="{:.3f}",
+    )
+    for y, item in enumerate(ev.intervals):
         figkit.value(
             ax,
             item.high + 0.07,
@@ -388,12 +396,9 @@ def test_metrics(ev: Evaluation, theme: Theme) -> Figure:
             va="center",
             color=theme.secondary,
         )
-    ax.set_yticks(range(len(items)), [LABELS[i.metric] for i in items])
     ax.set_xlim(0.5, 1.16)
     ax.set_xticks([0.5, 0.6, 0.7, 0.8, 0.9, 1.0])
     ax.spines["bottom"].set_bounds(0.5, 1.0)
-    ax.set_ylim(-0.6, len(items) - 0.4)
-    figkit.category_axis(ax, "y")
     figkit.grid(ax, "x")
     return figure
 
@@ -553,11 +558,24 @@ def failure_modes(ev: Evaluation, theme: Theme) -> Figure:
     """Recall per failure mode on the test split, with Wilson intervals."""
     figure, ax = plt.subplots(figsize=(WIDTH, 2.8))
     figkit.title(ax, text("modes.title"), theme, subtitle=text("modes.subtitle"))
-    items = list(reversed(ev.modes))
-    colour = theme.series[0]
-    for y, m in enumerate(items):
-        if not m.total:
-            # A mode without a case keeps its row, so the figure lists every recorded mode.
+    modes = MODE_LABELS[figkit.language()]
+    # A mode without a case keeps its row, so the figure lists every recorded mode.
+    empty = (math.nan, math.nan)
+    figkit.interval_plot(
+        ax,
+        [m.detected / m.total if m.total else math.nan for m in ev.modes],
+        [wilson(m.detected, m.total) if m.total else empty for m in ev.modes],
+        theme,
+        names=[
+            f"{modes[m.mode]} ({m.mode})" if m.mode != "none" else modes[m.mode] for m in ev.modes
+        ],
+        fmt="{:.0%}",
+    )
+    for y, m in enumerate(ev.modes):
+        if m.total:
+            count = text("modes.count", found=m.detected, total=m.total)
+            figkit.value(ax, 1.17, y, count, theme, va="center", color=theme.secondary)
+        else:
             ax.text(
                 0.01,
                 y,
@@ -566,23 +584,10 @@ def failure_modes(ev: Evaluation, theme: Theme) -> Figure:
                 fontsize=_font("annotation"),
                 color=theme.secondary,
             )
-            continue
-        low, high = wilson(m.detected, m.total)
-        share = m.detected / m.total
-        ax.plot([low, high], [y, y], color=colour, linewidth=3, alpha=0.35)
-        ax.plot(share, y, "o", markersize=7, color=colour)
-        figkit.value(ax, 1.15, y, number(share, ".0%"), theme, va="center", ha="right")
-        count = text("modes.count", found=m.detected, total=m.total)
-        figkit.value(ax, 1.17, y, count, theme, va="center", color=theme.secondary)
-    modes = MODE_LABELS[figkit.language()]
-    labels = [f"{modes[m.mode]} ({m.mode})" if m.mode != "none" else modes[m.mode] for m in items]
-    ax.set_yticks(range(len(items)), labels)
     ax.set_xlim(0, 1.32)
     ax.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
     ax.spines["bottom"].set_bounds(0, 1.0)
-    ax.set_ylim(-0.6, len(items) - 0.4)
     figkit.percent(ax, "x")
-    figkit.category_axis(ax, "y")
     figkit.grid(ax, "x")
     return figure
 
@@ -624,19 +629,9 @@ def drift(ev: Evaluation, theme: Theme) -> Figure:
     smallest = min(v for scores in ev.drift.values() for v in scores.values() if v > 0)
     low, high = min(0.002, smallest / 1.5), 1.0
     # Status zones instead of two thin lines; their labels stay in the text colour.
-    ax.axvspan(WARN, ALERT, color=theme.status["warning"], alpha=0.14, linewidth=0, zorder=0)
-    ax.axvspan(ALERT, high, color=theme.status["critical"], alpha=0.10, linewidth=0, zorder=0)
-    for start, key in ((WARN, "drift.warn"), (ALERT, "drift.alert")):
-        label = text(key, limit=number(start, "g"))
-        ax.text(
-            start * 1.08,
-            0.99,
-            label,
-            transform=ax.get_xaxis_transform(),
-            va="top",
-            fontsize=_font("annotation"),
-            color=theme.secondary,
-        )
+    figkit.zone(ax, WARN, ALERT, text("drift.warn", limit=number(WARN, "g")), theme)
+    alert = text("drift.alert", limit=number(ALERT, "g"))
+    figkit.zone(ax, ALERT, high, alert, theme, status="critical")
     for y, feature in enumerate(features):
         # A PSI of 0 has no place on a log axis; it is drawn at the left edge.
         test = max(ev.drift[TEST_SPLIT][feature], low)
@@ -808,11 +803,13 @@ def _alt_modes(ev: Evaluation) -> str:
 
 
 def _alt_importance(ev: Evaluation) -> str:
-    ranked = sorted(ev.importance, key=lambda item: item.mean)
-    top, bottom = (_short(feature_label(i.feature)) for i in (ranked[-1], ranked[0]))
-    if figkit.language() == "en":
-        top, bottom = top.lower(), bottom.lower()
-    return text("importance.alt", top=top, bottom=bottom)
+    items = []
+    for item in ev.importance:
+        label = _short(feature_label(item.feature))
+        if figkit.language() == "en":
+            label = label.lower()
+        items.append(f"{label} {number(item.mean, '.2f')}")
+    return text("importance.alt", values="; ".join(items))
 
 
 def _alt_drift(ev: Evaluation) -> str:
@@ -872,8 +869,9 @@ def _page_draw(draw: Draw, ev: Evaluation, _language: str, theme: Theme) -> Figu
 def render(ev: Evaluation, directory: Path) -> list[Path]:
     """Write all figures in both themes to ``directory / "figures"`` and the page files.
 
-    The README files are English with their titles. ``figures/page`` holds every chart without
-    its title in each language as SVG, and ``figures.json`` with the texts for the portfolio.
+    The files in ``figures`` are English with their titles. ``figures/page`` holds every chart
+    without its title in each language as SVG, and ``figures.json`` with the texts, for the README
+    and the portfolio.
 
     Returns:
         The written files.

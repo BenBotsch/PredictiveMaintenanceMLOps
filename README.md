@@ -31,9 +31,10 @@ docker build   serving image without MLflow, matplotlib and training data
 
 ## Architecture
 
+<p><strong>From pinned data to a monitored API.</strong> Training writes to MLflow, serving reads only the exported bundle.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/pipeline-dark.svg">
-  <img alt="Two lanes. Training: download with checksum, train four candidates as MLflow runs, register and promote the champion, export the bundle. Serving: the bundle with model, threshold and drift reference, FastAPI with /predict and /drift in a non-root container, monitoring with /metrics, PSI and JSON request logs." src="docs/figures/pipeline.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pipeline.en-dark.svg">
+  <img src="docs/figures/page/pipeline.en.svg" alt="Training lane from pinned data through MLflow runs and registry to an exported bundle, serving lane where a FastAPI container loads only the bundle.">
 </picture>
 
 The two halves share exactly one artefact, the bundle. Training needs MLflow and the data; serving
@@ -62,9 +63,10 @@ are stored in [results/report.json](results/report.json) and
 
 ### Model selection
 
+<p><strong>Boosted trees with physics features win on validation.</strong> Interpolated precision per candidate, the highest PR-AUC is registered.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/pr-curves-dark.svg">
-  <img alt="Precision-recall curves of four candidates on the validation split. Gradient boosting with features, PR-AUC 0.859, stays highest up to about 93 % recall, logistic regression with and without features, drawn dashed and dotted, stays far below." src="docs/figures/pr-curves.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pr-curves.en-dark.svg">
+  <img src="docs/figures/page/pr-curves.en.svg" alt="Precision-recall curves of four candidates on validation data. Boosting + features is highest with PR-AUC 0.859, the logistic models are dashed and dotted.">
 </picture>
 
 | Candidate | Val PR-AUC | Val F1 |
@@ -81,9 +83,10 @@ cannot express.
 
 ### Test metrics with uncertainty
 
+<p><strong>Test metrics with 95% bootstrap intervals.</strong> 1,500 unseen rows with only 51 failures, so the intervals are wide.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/test-metrics-dark.svg">
-  <img alt="Dot and whisker chart of the five test metrics with 95% bootstrap intervals: PR-AUC 0.882, ROC-AUC 0.973, precision 0.949, recall 0.725, F1 0.822." src="docs/figures/test-metrics.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/test-metrics.en-dark.svg">
+  <img src="docs/figures/page/test-metrics.en.svg" alt="Five test metrics with 95% bootstrap intervals: PR-AUC 0.882, ROC-AUC 0.973, Precision 0.949, Recall 0.725, F1 0.822.">
 </picture>
 
 | Metric | Test | 95 % interval |
@@ -101,9 +104,10 @@ compatible with this test split.
 
 ### Errors at the served threshold
 
+<p><strong>37 of 51 failures found, 2 false alarms.</strong> Test split at threshold 0.781, chosen on validation data.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/confusion-dark.svg">
-  <img alt="Confusion matrix at threshold 0.781: 1,447 true negatives, 2 false alarms, 14 missed failures, 37 failures found." src="docs/figures/confusion.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/confusion.en-dark.svg">
+  <img src="docs/figures/page/confusion.en.svg" alt="Confusion matrix on 1,500 test operations: 37 failures found, 14 missed, 2 false alarms, 1,447 correct negatives.">
 </picture>
 
 At threshold 0.781 the model finds 37 of 51 failures and raises 2 false alarms among 1,449 normal
@@ -111,9 +115,10 @@ operations. Missed failures (14) outnumber false alarms by seven to one, which i
 direction to tune if a missed failure is cheap and an unnecessary stop is expensive, and the wrong
 one otherwise.
 
+<p><strong>The threshold trades missed failures against false alarms.</strong> Validation split, serving uses the threshold with the highest F1.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/threshold-dark.svg">
-  <img alt="Precision, recall and F1 over the decision threshold on the validation split. F1 is flat between about 0.1 and 0.95; the served threshold 0.781 is marked with precision 0.97, recall 0.73 and F1 0.83." src="docs/figures/threshold.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/threshold.en-dark.svg">
+  <img src="docs/figures/page/threshold.en.svg" alt="Precision, recall and F1 over the decision threshold. F1 is flat over a wide range, the served threshold 0.781 is marked with precision 0.97, recall 0.73 and F1 0.83.">
 </picture>
 
 F1 is nearly flat between 0.1 and 0.95, so the choice of threshold is a business decision rather
@@ -123,9 +128,10 @@ would not need a new model.
 
 ### Which failures are found
 
+<p><strong>Rule-based failures are found, tool wear mostly is not.</strong> Share of test failures flagged per mode, with 95% Wilson interval.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/failure-modes-dark.svg">
-  <img alt="Share of test failures flagged by failure mode, with 95% Wilson intervals: heat dissipation 13 of 13, overstrain 16 of 18, power 11 of 18, tool wear 1 of 4, no recorded mode 0 of 2. The test split has no random failure." src="docs/figures/failure-modes.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/failure-modes.en-dark.svg">
+  <img src="docs/figures/page/failure-modes.en.svg" alt="Recall by failure mode with 95% Wilson intervals: tool wear 1 of 4, heat dissipation 13 of 13, power 11 of 18, overstrain 16 of 18, no random failure in the test split, no mode recorded 0 of 2.">
 </picture>
 
 | Failure mode | Detected | Recall |
@@ -147,9 +153,10 @@ the inputs.
 
 ### What the model uses
 
+<p><strong>Torque carries the most signal.</strong> Drop in test PR-AUC when one input is shuffled (mean ± sd over 10 repeats).</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/importance-dark.svg">
-  <img alt="Drop in test PR-AUC when one input is shuffled: torque 0.77, rotational speed 0.49, air temperature 0.48, process temperature 0.35, tool wear 0.34, product type 0.04." src="docs/figures/importance.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/importance.en-dark.svg">
+  <img src="docs/figures/page/importance.en.svg" alt="Permutation importance as drop in test PR-AUC: torque 0.77; rotational speed 0.49; air temperature 0.48; process temperature 0.35; tool wear 0.34; product type 0.04.">
 </picture>
 
 | Input | PR-AUC drop when shuffled |
@@ -187,16 +194,28 @@ The [model card](docs/model_card.md) sums up purpose, data, metrics and limits i
 
 ## Drift
 
+<p><strong>A miscalibrated torque sensor raises a drift alert.</strong> Population stability index per input against the training data, log scale.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/drift-dark.svg">
-  <img alt="Population stability index per input against the training data, on a log scale with warn and alert zones. On the test split all inputs stay below 0.01. With torque shifted by 8 Nm, torque reaches 0.59, inside the alert zone from 0.25, while the other inputs are unchanged." src="docs/figures/drift.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/drift.en-dark.svg">
+  <img src="docs/figures/page/drift.en.svg" alt="Population stability index per input on a log scale with warn and alert zones: at most 0.008 on test data, 0.59 for torque after a sensor offset of 8 Nm, inside the alert zone.">
 </picture>
 
 The bundle keeps the decile edges of every numeric feature in the training data. `/drift` and
-`pmm drift <csv>` compare a batch of at least 100 readings against them with the population
+`pmm drift <csv>` compare a batch of at least 500 readings against them with the population
 stability index: below 0.1 is ok, from 0.1 a warning, from 0.25 an alert. On the test split every
 feature stays below 0.01; adding 8 Nm to every torque reading, as a miscalibrated sensor would,
 gives a PSI of 0.59 for torque and an alert, while the other features stay unchanged.
+
+The minimum batch size comes from sampling noise. Without any drift, a batch of n readings has an
+expected PSI of about 9 · (1/n + 1/N) against the ten bins of N training rows. For 100 readings
+that is 0.091, almost the warning threshold, and random batches of 100 unseen rows warned for at
+least one feature in 91% of 1,000 trials; batches of 500 never did.
+
+The reference is a random sample of the training rows, so it fits batches that are random samples
+too. Readings in time order are different: in AI4I, air and process temperature follow a random
+walk, and five blocks of 1,000 consecutive rows in file order, one every 2,000 rows, each raised an
+alert for them, although all their values lie inside the training range. Such inputs need longer
+windows or a range check instead.
 
 The check only sees the inputs. Whether the model still predicts well needs labels, i.e. failures
 that actually happened, and a scheduled comparison against them; that is not part of this project.
@@ -265,8 +284,8 @@ curl -s http://127.0.0.1:8000/metrics | grep pmm_
  "predictions": [{"failure_probability": 0.999906, "failure": true}]}
 ```
 
-For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter and mypy on
-every commit.
+For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
+`figkit check` on every commit.
 
 ## Design decisions
 

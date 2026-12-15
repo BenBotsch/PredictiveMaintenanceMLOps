@@ -1,6 +1,7 @@
 import json
 from pathlib import Path
 
+import matplotlib
 import numpy as np
 import pandas as pd
 import pytest
@@ -115,6 +116,10 @@ def test_latency_measures_both_batch_sizes(served: bundle.Bundle) -> None:
     assert all(0 < t.median_ms <= t.p95_ms for t in timings)
 
 
+def test_figures_need_no_window_system() -> None:
+    assert matplotlib.get_backend().lower() == "agg"
+
+
 def test_figures_are_written_in_both_themes_as_transparent_svg_and_png(
     evaluation: report.Evaluation, tmp_path: Path
 ) -> None:
@@ -169,6 +174,20 @@ def test_captions_write_numbers_as_in_their_language(evaluation: report.Evaluati
     assert "0," in figures.captions("threshold", evaluation)["de"].alt
 
 
+def test_importance_alt_text_gives_the_value_of_every_input(
+    evaluation: report.Evaluation,
+) -> None:
+    captions = figures.captions("importance", evaluation)
+
+    values = [f"{item.mean:.2f}" for item in evaluation.importance]
+    english = captions["en"].alt.removesuffix(".").split(": ", 1)[1].split("; ")
+    german = captions["de"].alt.removesuffix(".").split(": ", 1)[1].split("; ")
+    assert [item.rsplit(" ", 1)[1] for item in english] == values
+    assert [item.rsplit(" ", 1)[1].replace(",", ".") for item in german] == values
+    assert any(item.startswith("torque ") for item in english)
+    assert any(item.startswith("Drehmoment ") for item in german)
+
+
 def test_every_text_exists_in_each_language() -> None:
     english = set(figures.TEXT["en"])
     for code in figures.LANGUAGES:
@@ -183,6 +202,10 @@ def test_wilson_interval_stays_inside_zero_and_one_for_few_cases() -> None:
     assert low == 0
     assert 0 < high < 1
     assert figures.wilson(13, 13)[1] == 1
+    for total in range(1, 60):
+        for detected in (0, total):
+            low, high = figures.wilson(detected, total)
+            assert low <= detected / total <= high
     with pytest.raises(ValueError, match="at least one case"):
         figures.wilson(0, 0)
 

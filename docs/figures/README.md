@@ -6,7 +6,7 @@ for a light and a dark page, with a transparent background, so one file fits eve
 its mode. Every chart has the same 6.4 in canvas, so text has the same size in all of them:
 
 ```text
-<name>.svg        light page, for the web and the README
+<name>.svg        light page, with its title, for documents without a caption
 <name>-dark.svg   dark page
 <name>.png        light page, 250 dpi and 1600 px wide, for slides and tools without SVG
 <name>-dark.png   dark page
@@ -47,19 +47,29 @@ not from a copy.
 | `confusion` | Confusion matrix on 1,500 test operations: 37 failures found, 14 missed, 2 false alarms, 1,447 correct negatives. |
 | `threshold` | Precision, recall and F1 over the decision threshold; F1 is flat over a wide range, the served threshold 0.781 is marked with precision 0.97, recall 0.73 and F1 0.83. |
 | `failure-modes` | Recall by failure mode with 95% Wilson intervals: heat dissipation 13 of 13, overstrain 16 of 18, power 11 of 18, tool wear 1 of 4, no recorded mode 0 of 2, no random failure in the test split. |
-| `importance` | Permutation importance: torque matters most, product type hardly at all. |
-| `drift` | Population stability index per input on a log scale with warn and alert zones: below 0.01 on test data, 0.59 for torque after an 8 Nm sensor offset, inside the alert zone. |
+| `importance` | Permutation importance as drop in test PR-AUC: torque 0.77; rotational speed 0.49; air temperature 0.48; process temperature 0.35; tool wear 0.34; product type 0.04. |
+| `drift` | Population stability index per input on a log scale with warn and alert zones: at most 0.008 on test data, 0.59 for torque after a sensor offset of 8 Nm, inside the alert zone. |
 
 ## Embedding
 
-A README on GitHub picks the file from the reader's colour scheme:
+A README on GitHub picks the file from the reader's colour scheme. The project README shows the
+English files of `page/` with title and subtitle as text above them. `figkit embed` prints the HTML
+with the texts of `figures.json`:
+
+```sh
+uv run figkit embed docs/figures/page pr-curves --language en --caption
+```
 
 ```html
+<p><strong>Boosted trees with physics features win on validation.</strong> Interpolated precision per candidate, the highest PR-AUC is registered.</p>
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/pr-curves-dark.svg">
-  <img src="docs/figures/pr-curves.svg" alt="Precision-recall curves of four candidates; gradient boosting with physical features is highest.">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/page/pr-curves.en-dark.svg">
+  <img src="docs/figures/page/pr-curves.en.svg" alt="Precision-recall curves of four candidates on validation data. Boosting + features is highest with PR-AUC 0.859, the logistic models are dashed and dotted.">
 </picture>
 ```
+
+After a run that changes the figures, replace the blocks in the README; `tests/test_readme.py` fails
+until title, subtitle and HTML match the manifest.
 
 A website takes the SVGs the same way; the browser reads their size from the file. Social
 preview, in the page `<head>`:
