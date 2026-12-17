@@ -115,3 +115,54 @@ def test_health_and_metadata(served: bundle.Bundle) -> None:
 
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/metadata").json()["name"] == train.MODEL_NAME
+
+
+def test_api_key_protects_everything_except_the_probes(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served, api_key="s3cret"))
+    body = {"readings": [READING]}
+
+    assert client.post("/predict", json=body).status_code == 401
+    assert client.post("/predict", json=body, headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get("/metadata").status_code == 401
+    assert client.post("/predict", json=body, headers={"X-API-Key": "s3cret"}).status_code == 200
+    assert client.get("/health").status_code == 200
+    assert client.get("/ready").status_code == 200
+
+
+def test_without_an_api_key_the_api_is_open(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served))
+
+    assert client.post("/predict", json={"readings": [READING]}).status_code == 200
+
+
+def test_ready_reports_a_model_that_cannot_predict(served: bundle.Bundle) -> None:
+    class Broken:
+        def predict_proba(self, _: object) -> None:
+            raise RuntimeError("broken")
+
+    broken = bundle.Bundle(Broken(), served.metadata)
+
+    assert TestClient(create_app(broken)).get("/ready").status_code == 503
+
+
+def test_oversized_bodies_get_413(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served, max_body_bytes=500))
+
+    declared = client.post("/predict", json={"readings": [READING] * 10})
+    chunked = client.post("/predict", content=iter([b'{"readings": [', b" " * 600, b"]}"]))
+    small = client.post("/predict", json={"readings": [READING]})
+
+    assert (declared.status_code, chunked.status_code, small.status_code) == (413, 413, 200)
+
+
+def test_requests_are_logged_with_an_id(
+    served: bundle.Bundle, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = TestClient(create_app(served))
+
+    with caplog.at_level("INFO", logger="pmm.api"):
+        response = client.get("/health", headers={"X-Request-ID": "abc"})
+
+    fields = vars(caplog.records[-1])
+    assert response.headers["X-Request-ID"] == "abc"
+    assert (fields["request_id"], fields["path"], fields["status"]) == ("abc", "/health", 200)

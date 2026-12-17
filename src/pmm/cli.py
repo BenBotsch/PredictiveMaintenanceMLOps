@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 
 DATA = Path("data")
@@ -59,10 +60,14 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "serve":
         import uvicorn
 
-        from pmm import bundle
+        from pmm import bundle, logs
         from pmm.api import create_app
 
-        uvicorn.run(create_app(bundle.load(args.bundle)), host=args.host, port=args.port)
+        logs.configure(os.environ.get("PMM_LOG_LEVEL", "INFO"))
+        # The key comes from the environment, never from an argument that shows up in `ps`.
+        app = create_app(bundle.load(args.bundle), api_key=os.environ.get("PMM_API_KEY") or None)
+        # log_config=None keeps uvicorn's loggers on ours; the API logs each request itself.
+        uvicorn.run(app, host=args.host, port=args.port, log_config=None, access_log=False)
     elif args.command == "drift":
         import pandas as pd
 

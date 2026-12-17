@@ -10,7 +10,7 @@ pmm download   UCI archive, checked against a pinned SHA-256
 pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registered
                and gets the alias "champion" only if it is at least as good as the current one
 pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
-pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health
+pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready
 docker build   serving image without MLflow and without training data
 ```
 
@@ -71,6 +71,21 @@ curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
  "predictions": [{"failure_probability": 0.999906, "failure": true}]}
 ```
 
+## Operating the API
+
+- `PMM_API_KEY`: if set, `/predict`, `/drift` and `/metadata` need the key in the `X-API-Key`
+  header; without it the API is open. `/health` (process is up) and `/ready` (the model can score
+  a reading, else 503) never need a key, so probes work. TLS and rate limiting belong to a reverse
+  proxy in front of the container.
+- Request bodies over 2 MiB get 413; `/drift` takes up to 10,000 readings.
+- Logs are one JSON object per line on stderr, with a request id (taken from `X-Request-ID` or
+  generated, and returned in the response). Level via `PMM_LOG_LEVEL`. Keys and readings are not
+  logged.
+
+```sh
+docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
+```
+
 ## Drift
 
 The bundle keeps the decile edges of every numeric feature in the training data. `/drift` and
@@ -90,7 +105,7 @@ that actually happened, and a scheduled comparison against them; that is not par
   types (the feature function and the boosting trees).
 - **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
   alias, so serving never silently gets worse. A test retrains on noisy data to check that.
-- **Strict input validation.** Unknown fields, impossible values and batches over 1,000 readings
+- **Strict input validation.** Unknown fields, impossible values and `/predict` batches over 1,000 readings
   are rejected with 422.
 
 ## Layout
