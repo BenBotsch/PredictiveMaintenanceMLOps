@@ -1,13 +1,17 @@
 import json
 import logging
+import shutil
 from pathlib import Path
 
+import mlflow.models
 import pytest
+import sklearn
 from fastapi.testclient import TestClient
 
 from pmm import bundle, drift, train
 from pmm.api import create_app
-from pmm.data import TARGET, Splits
+from pmm.cli import main
+from pmm.data import TARGET, Splits, split
 from pmm.model import CANDIDATES
 from tests.conftest import readings
 
@@ -42,13 +46,79 @@ def test_a_worse_retraining_keeps_the_champion(splits: Splits, tracking: str) ->
     outcome = train.run(noisy, tracking, log=lambda _: None)
 
     assert (outcome.version, outcome.promoted) == ("2", False)
-    assert train.export(tracking, splits.train, Path("bundle")).joinpath("metadata.json").is_file()
+    assert train.export(tracking, splits, Path("bundle")).joinpath("metadata.json").is_file()
     assert bundle.load(Path("bundle")).metadata.version == "1"
 
 
 def test_bundle_keeps_threshold_and_test_metrics(served: bundle.Bundle) -> None:
     assert 0 < served.metadata.threshold < 1
     assert {"pr_auc", "recall", "precision"} <= set(served.metadata.test_metrics)
+
+
+def test_bundle_keeps_the_counts_behind_the_test_metrics(served: bundle.Bundle) -> None:
+    counts, metrics = served.metadata.test_counts, served.metadata.test_metrics
+    hits = counts["true_positive"]
+
+    assert sum(counts.values()) == len(split(readings(1500)).test)
+    assert hits / (hits + counts["false_positive"]) == pytest.approx(metrics["precision"], abs=1e-4)
+    assert hits / (hits + counts["false_negative"]) == pytest.approx(metrics["recall"], abs=1e-4)
+
+
+def test_export_records_the_scikit_learn_that_fitted_the_model(
+    splits: Splits, tracking: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    train.run(splits, tracking, log=lambda _: None)
+    info = mlflow.models.get_model_info(f"models:/{train.MODEL_NAME}@{train.ALIAS}")
+    info.flavors["sklearn"]["sklearn_version"] = "1.0.0"
+    monkeypatch.setattr(mlflow.models, "get_model_info", lambda _: info)
+
+    train.export(tracking, splits, Path("bundle"))
+
+    recorded = json.loads(Path("bundle/metadata.json").read_text(encoding="utf-8"))["libraries"]
+    assert recorded == bundle.installed_libraries() | {"scikit-learn": "1.0.0"}
+
+
+def changed_bundle(source: Path, target: Path, change: dict[str, object]) -> Path:
+    """A copy of a bundle with other metadata; None removes a field."""
+    shutil.copytree(source, target)
+    path = target / bundle.METADATA_FILE
+    content = json.loads(path.read_text(encoding="utf-8")) | change
+    path.write_text(json.dumps({k: v for k, v in content.items() if v is not None}), "utf-8")
+    return target
+
+
+def test_loading_with_the_recorded_libraries_is_quiet(
+    bundle_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    loaded = bundle.load(bundle_dir)
+
+    assert loaded.metadata.libraries["scikit-learn"] == sklearn.__version__
+    assert not [r for r in caplog.records if r.name == "pmm.bundle"]
+
+
+def test_loading_with_other_libraries_says_which(
+    tmp_path: Path, bundle_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    recorded = bundle.installed_libraries() | {"scikit-learn": "1.0.0"}
+    other = changed_bundle(bundle_dir, tmp_path / "bundle", {"libraries": recorded})
+
+    bundle.load(other)
+
+    (record,) = [r for r in caplog.records if r.name == "pmm.bundle"]
+    assert record.levelno == logging.WARNING
+    assert json.loads(record.getMessage()) == {
+        "event": "library_mismatch",
+        "differences": {"scikit-learn": {"bundle": "1.0.0", "installed": sklearn.__version__}},
+    }
+
+
+def test_a_bundle_of_an_older_version_says_what_to_do(tmp_path: Path, bundle_dir: Path) -> None:
+    old = changed_bundle(bundle_dir, tmp_path / "bundle", {"test_counts": None, "libraries": None})
+
+    with pytest.raises(bundle.BundleError, match=r"test_counts, libraries: .* `pmm export`"):
+        bundle.load(old)
+    with pytest.raises(SystemExit, match="`pmm export` again"):
+        main(["serve", "--bundle", str(old)])
 
 
 READING = {

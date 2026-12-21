@@ -232,24 +232,28 @@ The check only sees the inputs. Whether the model still predicts well needs labe
 the columns that `pmm drift` reads plus `failure` with 0 or 1; further columns are ignored, and a
 reading that the API would reject stops the run. The command counts hits, misses and false alarms
 at the served threshold and puts precision, recall, F1, PR-AUC and ROC-AUC next to the test
-metrics in the bundle. The test split with every torque reading raised by 8 Nm gives:
+metrics in the bundle, precision and recall with a 95 % Wilson interval on both sides. The test split with every torque reading raised by 8 Nm gives:
 
 ```text
 1500 readings, model version 1, threshold 0.781
 failures found 40, missed 11, false alarms 107, correctly passed 1342
 
-metric       here  95 % interval    test
-precision  0.2721  0.207-0.349    0.9487  below
-recall     0.7843  0.654-0.875    0.7255
+metric       here  95 % interval    test  95 % interval
+precision  0.2721  0.207-0.349    0.9487  0.831-0.986    below
+recall     0.7843  0.654-0.875    0.7255  0.591-0.829
 f1         0.4040                 0.8222
 pr_auc     0.5188                 0.8821
 roc_auc    0.9323                 0.9730
 ```
 
-Precision or recall is `below` when even the upper end of its 95 % Wilson interval is under the
-test value. The exit status is then 3, so a scheduled job can react; an unusable file gives 1.
-Exit status 0 means only that nothing was shown to be worse. With few failures the intervals are
-wide, and a metric with nothing to count is `n/a`.
+Precision or recall is `below` when it falls short of the test value by more than the uncertainty
+of both explains: the upper limit of the 95 % interval of their difference is under zero
+(Newcombe's method, built from the two Wilson intervals). The exit status is then 3, so a
+scheduled job can react; an unusable file gives 1. Exit status 0 means only that nothing was shown
+to be worse. With few failures the intervals are wide, and a metric with nothing to count is `n/a`.
+
+The 51 failures of the test split limit what this check can show. However many new readings there
+are, recall counts as below only under about 0.59, against 0.73 on the test split.
 
 Read the result with these limits:
 
@@ -258,7 +262,6 @@ Read the result with these limits:
 - A flag that leads to maintenance can prevent the failure, which then counts as a false alarm.
 - The interval treats readings as independent. Several readings of the same breakdown are not, so
   it is narrower than it should be.
-- The test value is taken as exact, although it has an interval of its own (see above).
 
 Collecting the labels and scheduling the run are up to the system around the model.
 
@@ -348,7 +351,11 @@ docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
 
 - **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
   The image installs only the main dependencies and reads the bundle: model, threshold, test
-  metrics and drift reference.
+  metrics with the counts behind them, library versions and drift reference.
+- **Library versions travel with the model.** The bundle records the scikit-learn that fitted the
+  model and the numpy and skops that wrote the file. Loading it with other versions logs a
+  `library_mismatch` warning. A bundle from before these fields is rejected; `pmm export`
+  writes a new one.
 - **skops instead of pickle.** Loading a bundle runs no code beyond an explicit list of trusted
   types (the feature function and the boosting trees).
 - **Promotion by rule, not by hand.** A worse retraining is registered but does not move the

@@ -66,8 +66,37 @@ def test_metrics_without_a_case_to_count_are_undefined(served: Bundle) -> None:
     assert "n/a" in outcomes.table(comparison)
 
 
-def test_one_miss_in_few_failures_is_not_below() -> None:
-    metric = outcomes.Metric("recall", 0.5, 0.75, outcomes.wilson(1, 2))
+def share(here: tuple[int, int], tested: tuple[int, int]) -> outcomes.Metric:
+    """Recall of ``here`` (hits, cases) next to the recall of a test split."""
+    return outcomes.Metric(
+        "recall",
+        here[0] / here[1],
+        tested[0] / tested[1],
+        outcomes.wilson(*here),
+        outcomes.wilson(*tested),
+    )
+
+
+@pytest.mark.parametrize(
+    ("here", "tested", "below"),
+    [
+        # Newcombe (1998): the difference of 48/80 and 56/70 lies between -0.33 and -0.05.
+        ((48, 80), (56, 70), True),
+        ((1, 2), (3, 4), False),
+        # The same drop from 0.75 to 0.65 counts only if the test value rests on enough cases.
+        ((650, 1000), (30, 40), False),
+        ((650, 1000), (750, 1000), True),
+        ((750, 1000), (30, 40), False),
+    ],
+)
+def test_below_needs_more_than_the_uncertainty_of_both_sides(
+    here: tuple[int, int], tested: tuple[int, int], below: bool
+) -> None:
+    assert share(here, tested).below is below
+
+
+def test_a_test_split_without_cases_gives_no_verdict() -> None:
+    metric = outcomes.Metric("precision", 0.0, 0.0, outcomes.wilson(0, 10))
 
     assert not metric.below
 

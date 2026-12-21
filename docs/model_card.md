@@ -21,8 +21,8 @@ in the training data, and any use of the score as a calibrated probability.
 - Chosen among four candidates (logistic regression and gradient boosting, each with and without
   the features) by PR-AUC on the validation split.
 - Threshold 0.781, the value with the highest F1 on validation.
-- Shipped as a skops bundle with the threshold, the test metrics and the drift reference. Loading
-  it trusts only an explicit list of types.
+- Shipped as a skops bundle with the threshold, the test metrics and their counts, the library
+  versions and the drift reference. Loading it trusts only an explicit list of types.
 
 ## Data
 
@@ -81,8 +81,9 @@ At the threshold: 37 failures found, 14 missed, 2 false alarms, 1,447 correct ne
 - `/metrics` exposes request counts and latency, the number of scored readings and predicted
   failures, and the PSI of the last drift batch, for alerting in Prometheus.
 - Drift covers only the inputs. `pmm evaluate <csv>` compares precision and recall on labelled
-  readings with the test metrics and exits with status 3 if either is below them. Collecting the
-  labels and scheduling the run are not part of this project.
+  readings with the test metrics and exits with status 3 if either is short of them by more than
+  the uncertainty of both explains. With 51 test failures, recall has to fall under about 0.59 to
+  count. Collecting the labels and scheduling the run are not part of this project.
 
 ## Operation
 
