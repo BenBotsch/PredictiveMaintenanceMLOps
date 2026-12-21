@@ -6,7 +6,7 @@ import pytest
 
 from pmm import outcomes
 from pmm.bundle import Bundle
-from pmm.cli import EXIT_BELOW, main
+from pmm.cli import EXIT_FINDING, main
 from pmm.data import TARGET, DatasetError, split
 from tests.conftest import readings
 
@@ -150,7 +150,7 @@ def test_cli_exits_with_its_own_status_when_a_metric_is_below(
     with pytest.raises(SystemExit) as stopped:
         main(["evaluate", str(csv), "--bundle", str(bundle_dir)])
 
-    assert stopped.value.code == EXIT_BELOW
+    assert stopped.value.code == EXIT_FINDING
     assert "below" in capsys.readouterr().out
 
 

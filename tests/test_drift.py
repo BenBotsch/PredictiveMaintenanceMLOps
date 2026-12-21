@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 
 from pmm.bundle import reference_of
-from pmm.cli import main
+from pmm.cli import EXIT_FINDING, main
 from pmm.data import NUMERIC
 from pmm.drift import ALERT, MIN_BATCH, WARN, psi, report
 from tests.conftest import readings
@@ -77,3 +77,26 @@ def test_cli_rejects_readings_the_api_would_reject(
 
     with pytest.raises(SystemExit, match=message):
         main(["drift", str(csv)])
+
+
+@pytest.mark.parametrize(("offset", "level"), [(4, "warn"), (15, "alert")])
+def test_cli_exits_with_its_own_status_on_an_alert_only(
+    tmp_path: Path,
+    bundle_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    offset: float,
+    level: str,
+) -> None:
+    csv = tmp_path / "readings.csv"
+    frame = readings(MIN_BATCH)
+    frame.assign(torque_nm=frame["torque_nm"] + offset).to_csv(csv, index=False)
+
+    try:
+        main(["drift", str(csv), "--bundle", str(bundle_dir)])
+        status: str | int | None = 0
+    except SystemExit as stopped:
+        status = stopped.code
+
+    torque = next(x for x in capsys.readouterr().out.splitlines() if x.startswith("torque_nm"))
+    assert torque.endswith(level)
+    assert status == (EXIT_FINDING if level == "alert" else 0)

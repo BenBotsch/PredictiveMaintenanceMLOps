@@ -58,6 +58,26 @@ jobs:
       - run: uv run pmm train
       - run: uv run pmm export
       - run: uv run pmm report
+      - name: Drift and evaluate on the test split
+        # Exit status 0 on the unchanged split, 3 with a torque sensor that reads 8 Nm too high.
+        run: |
+          uv run python - "$RUNNER_TEMP" <<'EOF'
+          import sys
+          from pathlib import Path
+
+          from pmm.data import CSV_NAME, load, split
+
+          test = split(load(Path("data") / CSV_NAME)).test
+          out = Path(sys.argv[1])
+          test.to_csv(out / "test.csv", index=False)
+          test.assign(torque_nm=test["torque_nm"] + 8).to_csv(out / "shifted.csv", index=False)
+          EOF
+          for command in drift evaluate; do
+            uv run pmm "$command" "$RUNNER_TEMP/test.csv"
+            status=0
+            uv run pmm "$command" "$RUNNER_TEMP/shifted.csv" || status=$?
+            test "$status" -eq 3
+          done
       - name: Upload figures and tables
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

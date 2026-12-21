@@ -11,8 +11,9 @@ BUNDLE = Path("bundle")
 TRACKING = "sqlite:///mlflow.db"
 RESULTS = Path("results")
 DOCS = Path("docs")
-# 1 is a failed command and 2 a usage error, so a scheduled job can tell a weaker model apart.
-EXIT_BELOW = 3
+# 1 is a failed command and 2 a usage error. 3 means the check ran and found something, a drift
+# alert or a weaker model, so a scheduled job can tell that apart.
+EXIT_FINDING = 3
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -33,13 +34,17 @@ def _parser() -> argparse.ArgumentParser:
     serve_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
     serve_cmd.add_argument("--host", default="127.0.0.1")
     serve_cmd.add_argument("--port", type=int, default=8000)
-    drift_cmd = sub.add_parser("drift", help="PSI of a CSV of readings against the training data")
+    drift_cmd = sub.add_parser(
+        "drift",
+        help="PSI of a CSV of readings against the training data",
+        description=f"Exit status {EXIT_FINDING} if any input raises an alert.",
+    )
     drift_cmd.add_argument("csv", type=Path)
     drift_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
     evaluate_cmd = sub.add_parser(
         "evaluate",
         help="precision and recall on labelled readings against the test metrics",
-        description=f"Exit status {EXIT_BELOW} if precision or recall is below the test value.",
+        description=f"Exit status {EXIT_FINDING} if precision or recall is below the test value.",
     )
     evaluate_cmd.add_argument("csv", type=Path, help="readings with a failure column (0 or 1)")
     evaluate_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
@@ -47,7 +52,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _drift(csv: Path, directory: Path) -> None:
-    """Print the PSI of a batch of readings against the training data of the bundle."""
+    """Print the PSI of a batch of readings; exit with ``EXIT_FINDING`` on an alert."""
     from pmm import bundle, drift, outcomes
     from pmm.data import DatasetError
 
@@ -57,12 +62,15 @@ def _drift(csv: Path, directory: Path) -> None:
         raise SystemExit(str(error)) from error
     if len(frame) < drift.MIN_BATCH:
         raise SystemExit(f"drift needs at least {drift.MIN_BATCH} readings, got {len(frame)}")
-    for item in drift.report(bundle.load(directory).metadata.reference, frame):
+    items = drift.report(bundle.load(directory).metadata.reference, frame)
+    for item in items:
         print(f"{item.feature:<22} PSI {item.psi:.4f}  {item.level}")
+    if any(item.level == "alert" for item in items):
+        raise SystemExit(EXIT_FINDING)
 
 
 def _evaluate(csv: Path, directory: Path) -> None:
-    """Print how the bundle does on labelled readings; exit with ``EXIT_BELOW`` if worse."""
+    """Print how the bundle does on labelled readings; exit with ``EXIT_FINDING`` if worse."""
     from pmm import bundle, outcomes
     from pmm.data import DatasetError
 
@@ -78,7 +86,7 @@ def _evaluate(csv: Path, directory: Path) -> None:
     )
     print(outcomes.table(comparison))
     if any(metric.below for metric in comparison.metrics):
-        raise SystemExit(EXIT_BELOW)
+        raise SystemExit(EXIT_FINDING)
 
 
 def main(argv: list[str] | None = None) -> None:

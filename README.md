@@ -209,7 +209,9 @@ feature stays below 0.01; adding 8 Nm to every torque reading, as a miscalibrate
 gives a PSI of 0.59 for torque and an alert, while the other features stay unchanged.
 
 The CSV for `pmm drift` needs the six columns of a reading; further columns are ignored. Like
-`/drift`, the command stops at a reading that the API would reject.
+`/drift`, the command stops at a reading that the API would reject. It exits with status 3 if any
+input raises an alert, and with 0 for warnings only, so a scheduled job can react. Time-ordered
+readings can raise alerts without any fault (see below).
 
 The minimum batch size comes from sampling noise. Without any drift, a batch of n readings has an
 expected PSI of about 9 · (1/n + 1/N) against the ten bins of N training rows. For 100 readings
@@ -369,7 +371,8 @@ results/       training run, report summary and Markdown tables
 docs/          model card, figures for the README and the web (see docs/figures/README.md)
 Dockerfile     serving image, non-root
 .github/       CI: lint, types, tests with coverage; then the full pipeline on the real data up
-               to the report and requests against the running container; Dependabot
+               to the report, drift and evaluate on the test split and requests against the
+               running container; Dependabot
 ```
 
 ## Data and citation
