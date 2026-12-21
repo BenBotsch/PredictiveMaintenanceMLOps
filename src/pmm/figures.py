@@ -30,6 +30,7 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 from pmm.drift import ALERT, WARN
+from pmm.outcomes import wilson
 from pmm.report import LABELS, MODE_NAMES, TORQUE_SHIFT_NM, Evaluation
 
 # This module only writes files. figkit leaves the backend alone, and the default one on a desktop
@@ -265,23 +266,6 @@ def _shifted(ev: Evaluation) -> str:
 
 def _scenario(key: str) -> str:
     return SCENARIO_LABELS[figkit.language()][TEST_SPLIT if key == TEST_SPLIT else "shifted"]
-
-
-def wilson(detected: int, total: int, z: float = 1.96) -> tuple[float, float]:
-    """Wilson score interval of a share; it stays inside 0..1 and holds up for few cases.
-
-    Raises:
-        ValueError: If there is no case to take a share of.
-    """
-    if total <= 0:
-        msg = "a share needs at least one case"
-        raise ValueError(msg)
-    share = detected / total
-    scale = 1 + z**2 / total
-    centre = (share + z**2 / (2 * total)) / scale
-    half = z * math.sqrt(share * (1 - share) / total + z**2 / (4 * total**2)) / scale
-    # At 0 % and 100 % rounding can put a limit just past the share, which is always inside.
-    return max(0.0, min(share, centre - half)), min(1.0, max(share, centre + half))
 
 
 def _arrow(ax: Axes, start: tuple[float, float], end: tuple[float, float], theme: Theme) -> None:

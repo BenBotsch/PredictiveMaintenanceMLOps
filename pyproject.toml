@@ -1,6 +1,6 @@
 [project]
 name = "predictive-maintenance-mlops"
-version = "0.1.0"
+version = "0.2.0"
 description = "Machine failure prediction on AI4I 2020 with experiment tracking, a model registry and a served API"
 readme = "README.md"
 license = "MIT"

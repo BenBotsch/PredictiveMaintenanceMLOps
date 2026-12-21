@@ -16,8 +16,9 @@ The case study with context and results is on [my portfolio](https://portfolio.b
 Predicts machine failures in milling operations on the AI4I 2020 dataset and carries the model
 through the whole lifecycle: a pinned dataset, tracked training runs, a model registry with a
 promotion rule, an exported serving bundle, an HTTP API with Prometheus metrics and structured logs
-in a container, a drift check on incoming readings and a reproducible report with every figure and
-table below. The model is deliberately simple; the point is the path around it.
+in a container, a drift check on incoming readings, a comparison with labelled outcomes and a
+reproducible report with every figure and table below. The model is deliberately simple; the point
+is the path around it.
 
 ```text
 pmm download   UCI archive, checked against a pinned SHA-256
@@ -26,6 +27,7 @@ pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registe
 pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
 pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
 pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
+pmm evaluate   precision and recall on labelled readings against the test metrics
 docker build   serving image without MLflow, matplotlib and training data
 ```
 
@@ -217,8 +219,43 @@ walk, and five blocks of 1,000 consecutive rows in file order, one every 2,000 r
 alert for them, although all their values lie inside the training range. Such inputs need longer
 windows or a range check instead.
 
-The check only sees the inputs. Whether the model still predicts well needs labels, i.e. failures
-that actually happened, and a scheduled comparison against them; that is not part of this project.
+The check only sees the inputs. Whether the model still predicts well needs labels.
+
+## Performance on labelled data
+
+`pmm evaluate <csv>` scores readings for which it is known whether the machine failed. The CSV has
+the columns that `pmm drift` reads plus `failure` with 0 or 1; further columns are ignored, and a
+reading that the API would reject stops the run. The command counts hits, misses and false alarms
+at the served threshold and puts precision, recall, F1, PR-AUC and ROC-AUC next to the test
+metrics in the bundle. The test split with every torque reading raised by 8 Nm gives:
+
+```text
+1500 readings, model version 1, threshold 0.781
+failures found 40, missed 11, false alarms 107, correctly passed 1342
+
+metric       here  95 % interval    test
+precision  0.2721  0.207-0.349    0.9487  below
+recall     0.7843  0.654-0.875    0.7255
+f1         0.4040                 0.8222
+pr_auc     0.5188                 0.8821
+roc_auc    0.9323                 0.9730
+```
+
+Precision or recall is `below` when even the upper end of its 95 % Wilson interval is under the
+test value. The exit status is then 3, so a scheduled job can react; an unusable file gives 1.
+Exit status 0 means only that nothing was shown to be worse. With few failures the intervals are
+wide, and a metric with nothing to count is `n/a`.
+
+Read the result with these limits:
+
+- Label every reading of a period, not only the flagged ones. Failures on readings that nobody
+  checked would be missing, and recall would look better than it is.
+- A flag that leads to maintenance can prevent the failure, which then counts as a false alarm.
+- The interval treats readings as independent. Several readings of the same breakdown are not, so
+  it is narrower than it should be.
+- The test value is taken as exact, although it has an interval of its own (see above).
+
+Collecting the labels and scheduling the run are up to the system around the model.
 
 ## Observability
 
@@ -269,7 +306,8 @@ uv run pytest --cov       # runs on invented data, no download needed
 
 Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
 `pmm train` registers a new version and keeps the champion unless the new one is at least as good.
-`pmm report --no-figures` writes only the JSON and Markdown results.
+`pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
+`pmm evaluate <csv>` check later readings against the exported bundle.
 
 ```sh
 docker build -t pmm .
@@ -322,7 +360,7 @@ docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
 ## Layout
 
 ```text
-src/pmm/       data, model, train (MLflow), bundle, drift, api, report, figures, cli
+src/pmm/       data, model, train (MLflow), bundle, drift, outcomes, api, report, figures, cli
 tests/         unit tests and an end-to-end test on invented data
 results/       training run, report summary and Markdown tables
 docs/          model card, figures for the README and the web (see docs/figures/README.md)
