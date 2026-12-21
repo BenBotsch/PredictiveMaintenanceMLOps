@@ -90,5 +90,6 @@ At the threshold: 37 failures found, 14 missed, 2 false alarms, 1,447 correct ne
 - The threshold trades missed failures against false alarms. It is chosen by F1 here; in
   operation the cost of each error type should decide it. It is stored next to the model in the
   bundle, so moving it would not need a new model.
-- The API rejects unknown fields, physically impossible values and batches over 1,000 readings,
-  and does not log readings or predictions.
+- The API rejects unknown fields, physically impossible values, `/predict` batches over 1,000
+  readings and request bodies over 2 MiB, and does not log readings or predictions.
+- An API key (`PMM_API_KEY`) is optional; without it every endpoint is open.

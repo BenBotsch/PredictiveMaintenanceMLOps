@@ -3,6 +3,9 @@ name: CI
 on:
   push:
     branches: [main, develop]
+  schedule:
+    # Weekly, so new advisories show up without a code change.
+    - cron: "17 5 * * 1"
   pull_request:
 
 jobs:
@@ -17,6 +20,15 @@ jobs:
       - run: uv run mypy
       - run: uv run pytest --cov --cov-report=term
       - run: uv run figkit check docs/figures docs/figures/page
+
+  audit:
+    # Known vulnerabilities in the locked dependencies, including the training group.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - run: uv export --frozen --no-emit-project --no-hashes -o "$RUNNER_TEMP/requirements.txt"
+      - run: uvx pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
 
   pipeline:
     # The whole path on the real data: download, train, export, report, container, requests.

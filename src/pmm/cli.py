@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import os
 from pathlib import Path
 
 DATA = Path("data")
@@ -86,8 +87,10 @@ def main(argv: list[str] | None = None) -> None:
         from pmm.api import create_app
 
         # The API logs one JSON line per request; uvicorn's own access log would repeat it.
-        logging.basicConfig(level=logging.INFO, format="%(message)s")
-        app = create_app(bundle.load(args.bundle))
+        level = os.environ.get("PMM_LOG_LEVEL", "INFO").upper()
+        logging.basicConfig(level=level, format="%(message)s")
+        # The key comes from the environment, never from an argument that shows up in `ps`.
+        app = create_app(bundle.load(args.bundle), api_key=os.environ.get("PMM_API_KEY") or None)
         uvicorn.run(app, host=args.host, port=args.port, access_log=False)
     elif args.command == "drift":
         import pandas as pd

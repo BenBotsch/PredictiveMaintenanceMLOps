@@ -25,7 +25,7 @@ pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registe
                and gets the alias "champion" only if it is at least as good as the current one
 pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
 pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
-pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /metrics
+pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
 docker build   serving image without MLflow, matplotlib and training data
 ```
 
@@ -222,7 +222,8 @@ that actually happened, and a scheduled comparison against them; that is not par
 
 ## Observability
 
-The API exposes Prometheus metrics at `/metrics` and writes one JSON line per request.
+The API exposes Prometheus metrics at `/metrics` and writes one JSON line per request, including
+requests that end in a 500.
 
 | Metric | Type | Meaning |
 | --- | --- | --- |
@@ -287,6 +288,19 @@ curl -s http://127.0.0.1:8000/metrics | grep pmm_
 For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
 `figkit check` on every commit.
 
+## Operating the API
+
+- `PMM_API_KEY`: if set, `/predict`, `/drift`, `/metadata` and `/metrics` need the key in the
+  `X-API-Key` header; without it the API is open. `/health` (process is up) and `/ready` (the model
+  can score a reading, else 503) never need a key, so probes work. A Prometheus scraper has to send
+  the header too. TLS and rate limiting belong to a reverse proxy in front of the container.
+- Request bodies over 2 MiB get 413; `/drift` takes up to 10,000 readings per request.
+- `PMM_LOG_LEVEL` sets the log level (default `INFO`).
+
+```sh
+docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
+```
+
 ## Design decisions
 
 - **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
@@ -296,8 +310,8 @@ For local checks before a commit: `uv run pre-commit install` runs Ruff, the for
   types (the feature function and the boosting trees).
 - **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
   alias, so serving never silently gets worse. A test retrains on noisy data to check that.
-- **Strict input validation.** Unknown fields, impossible values and batches over 1,000 readings
-  are rejected with 422.
+- **Strict input validation.** Unknown fields, impossible values and `/predict` batches over 1,000
+  readings are rejected with 422.
 - **Report from the bundle.** `pmm report` evaluates exactly what is served, not the training run,
   and reproduces the test metrics in the bundle to the last digit.
 - **Figures as code.** Every image is rendered from the report data with

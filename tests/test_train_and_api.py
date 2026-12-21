@@ -114,6 +114,47 @@ def test_health_and_metadata(served: bundle.Bundle) -> None:
     assert client.get("/metadata").json()["name"] == train.MODEL_NAME
 
 
+def test_api_key_protects_everything_except_the_probes(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served, api_key="s3cret"))
+    body = {"readings": [READING]}
+
+    assert client.post("/predict", json=body).status_code == 401
+    assert client.post("/predict", json=body, headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get("/metadata").status_code == 401
+    assert client.get("/metrics").status_code == 401
+    assert client.post("/drift", json=body).status_code == 401
+    assert client.get("/metrics", headers={"X-API-Key": "s3cret"}).status_code == 200
+    assert client.post("/predict", json=body, headers={"X-API-Key": "s3cret"}).status_code == 200
+    assert client.get("/health").status_code == 200
+    assert client.get("/ready").status_code == 200
+
+
+def test_without_an_api_key_the_api_is_open(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served))
+
+    assert client.post("/predict", json={"readings": [READING]}).status_code == 200
+
+
+def test_ready_reports_a_model_that_cannot_predict(served: bundle.Bundle) -> None:
+    class Broken:
+        def predict_proba(self, _: object) -> None:
+            raise RuntimeError("broken")
+
+    broken = bundle.Bundle(Broken(), served.metadata)
+
+    assert TestClient(create_app(broken)).get("/ready").status_code == 503
+
+
+def test_oversized_bodies_get_413(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served, max_body_bytes=500))
+
+    declared = client.post("/predict", json={"readings": [READING] * 10})
+    chunked = client.post("/predict", content=iter([b'{"readings": [', b" " * 600, b"]}"]))
+    small = client.post("/predict", json={"readings": [READING]})
+
+    assert (declared.status_code, chunked.status_code, small.status_code) == (413, 413, 200)
+
+
 def test_metrics_count_requests_and_predictions(served: bundle.Bundle) -> None:
     client = TestClient(create_app(served))
     risky = READING | {"torque_nm": 70.0}
@@ -187,3 +228,31 @@ def test_each_request_is_logged_as_json_without_readings(
         "duration_ms": 0,
     }
     assert "torque" not in caplog.text
+
+
+def test_a_crashing_request_is_counted_and_logged_as_500(
+    served: bundle.Bundle, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Broken:
+        def predict_proba(self, _: object) -> None:
+            raise RuntimeError("broken")
+
+    app = create_app(bundle.Bundle(Broken(), served.metadata))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with caplog.at_level(logging.INFO, logger="pmm.api"):
+        response = client.post("/predict", json={"readings": [READING]})
+
+    entry = json.loads(caplog.records[-1].getMessage())
+    assert response.status_code == 500
+    assert (entry["route"], entry["status"]) == ("/predict", 500)
+    text = client.get("/metrics").text
+    assert 'pmm_requests_total{method="POST",route="/predict",status="500"} 1.0' in text
+
+
+def test_the_largest_drift_batch_fits_the_body_limit(served: bundle.Bundle) -> None:
+    batch = readings(10_000, seed=3).drop(columns=[TARGET]).to_dict("records")
+
+    response = TestClient(create_app(served)).post("/drift", json={"readings": batch})
+
+    assert response.status_code == 200
