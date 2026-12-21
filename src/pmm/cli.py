@@ -1,4 +1,4 @@
-"""Command line: ``pmm download | train | export | report | serve | drift``."""
+"""Command line: ``pmm download | train | export | report | serve | drift | evaluate``."""
 
 import argparse
 import json
@@ -11,6 +11,8 @@ BUNDLE = Path("bundle")
 TRACKING = "sqlite:///mlflow.db"
 RESULTS = Path("results")
 DOCS = Path("docs")
+# 1 is a failed command and 2 a usage error, so a scheduled job can tell a weaker model apart.
+EXIT_BELOW = 3
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -34,7 +36,34 @@ def _parser() -> argparse.ArgumentParser:
     drift_cmd = sub.add_parser("drift", help="PSI of a CSV of readings against the training data")
     drift_cmd.add_argument("csv", type=Path)
     drift_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
+    evaluate_cmd = sub.add_parser(
+        "evaluate",
+        help="precision and recall on labelled readings against the test metrics",
+        description=f"Exit status {EXIT_BELOW} if precision or recall is below the test value.",
+    )
+    evaluate_cmd.add_argument("csv", type=Path, help="readings with a failure column (0 or 1)")
+    evaluate_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
     return parser
+
+
+def _evaluate(csv: Path, directory: Path) -> None:
+    """Print how the bundle does on labelled readings; exit with ``EXIT_BELOW`` if worse."""
+    from pmm import bundle, outcomes
+    from pmm.data import DatasetError
+
+    try:
+        frame = outcomes.load(csv)
+    except DatasetError as error:
+        raise SystemExit(str(error)) from error
+    served = bundle.load(directory)
+    comparison = outcomes.compare(served, frame)
+    print(
+        f"{len(frame)} readings, model version {served.metadata.version}, "
+        f"threshold {served.metadata.threshold:.3f}"
+    )
+    print(outcomes.table(comparison))
+    if any(metric.below for metric in comparison.metrics):
+        raise SystemExit(EXIT_BELOW)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -102,3 +131,5 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(f"drift needs at least {drift.MIN_BATCH} readings, got {len(frame)}")
         for item in drift.report(bundle.load(args.bundle).metadata.reference, frame):
             print(f"{item.feature:<22} PSI {item.psi:.4f}  {item.level}")
+    elif args.command == "evaluate":
+        _evaluate(args.csv, args.bundle)

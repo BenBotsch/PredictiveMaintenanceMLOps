@@ -80,8 +80,9 @@ At the threshold: 37 failures found, 14 missed, 2 false alarms, 1,447 correct ne
   an alert for air and process temperature, which follow a random walk in AI4I.
 - `/metrics` exposes request counts and latency, the number of scored readings and predicted
   failures, and the PSI of the last drift batch, for alerting in Prometheus.
-- Drift covers only the inputs. Detecting a drop in accuracy needs labelled outcomes and a
-  scheduled comparison, which this project does not include.
+- Drift covers only the inputs. `pmm evaluate <csv>` compares precision and recall on labelled
+  readings with the test metrics and exits with status 3 if either is below them. Collecting the
+  labels and scheduling the run are not part of this project.
 
 ## Operation
 

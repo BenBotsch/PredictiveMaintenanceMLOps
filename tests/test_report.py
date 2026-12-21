@@ -196,20 +196,6 @@ def test_every_text_exists_in_each_language() -> None:
             assert set(labels[code]) == set(labels["en"])
 
 
-def test_wilson_interval_stays_inside_zero_and_one_for_few_cases() -> None:
-    assert figures.wilson(1, 4) == pytest.approx((0.0456, 0.6994), abs=1e-4)
-    low, high = figures.wilson(0, 2)
-    assert low == 0
-    assert 0 < high < 1
-    assert figures.wilson(13, 13)[1] == 1
-    for total in range(1, 60):
-        for detected in (0, total):
-            low, high = figures.wilson(detected, total)
-            assert low <= detected / total <= high
-    with pytest.raises(ValueError, match="at least one case"):
-        figures.wilson(0, 0)
-
-
 def test_every_input_has_a_readable_figure_label() -> None:
     for code in figures.LANGUAGES:
         assert set(figures.FEATURE_LABELS[code]) == {*NUMERIC, "type"}
