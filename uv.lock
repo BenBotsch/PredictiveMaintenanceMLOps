@@ -1199,7 +1199,7 @@ wheels = [
 
 [[package]]
 name = "predictive-maintenance-mlops"
-version = "0.1.0"
+version = "0.2.0"
 source = { editable = "." }
 default-groups = ["dev", "report", "train"]
 dependencies = [
