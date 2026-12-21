@@ -1,0 +1,120 @@
+{{- if .Values.prometheus.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+    rule_files:
+      - /etc/prometheus/rules.yml
+    scrape_configs:
+      - job_name: pmm
+        dns_sd_configs:
+          - names: ["{{ .Release.Name }}-api-pods"]
+            type: A
+            port: 8000
+        {{- if .Values.apiKeySecret }}
+        http_headers:
+          X-API-Key:
+            files: [/etc/pmm/api-key]
+        {{- end }}
+  rules.yml: |
+    groups:
+      - name: pmm
+        rules:
+          - alert: PmmDown
+            # Fewer pods up than wanted, also when only one of several is gone.
+            expr: (sum(up{job="pmm"} == 1) or vector(0)) < {{ .Values.replicas }}
+            for: 2m
+          - alert: PmmErrorRatio
+            expr: >-
+              sum(rate(pmm_requests_total{status=~"5.."}[5m]))
+              / sum(rate(pmm_requests_total[5m])) > {{ .Values.prometheus.errorRatio }}
+            for: 5m
+          - alert: PmmInputDrift
+            # The gauge keeps the value of the last /drift call on each pod until it restarts.
+            expr: max by (feature) (pmm_drift_psi) > {{ .Values.prometheus.driftPsi }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-prometheus
+  labels: &labels
+    app.kubernetes.io/name: pmm
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: prometheus
+spec:
+  selector:
+    matchLabels: *labels
+  template:
+    metadata:
+      labels: *labels
+      annotations:
+        # A changed configuration restarts the pod.
+        checksum/config: {{ .Values.prometheus | toYaml | cat .Values.apiKeySecret | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: prometheus
+          image: {{ .Values.prometheus.image }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: data
+              mountPath: /prometheus
+            {{- if .Values.apiKeySecret }}
+            - name: api-key
+              mountPath: /etc/pmm
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: config
+          configMap:
+            name: {{ .Release.Name }}-prometheus
+        # Metrics are lost with the pod; a real installation mounts a volume claim here.
+        - name: data
+          emptyDir: {}
+        {{- with .Values.apiKeySecret }}
+        - name: api-key
+          secret:
+            secretName: {{ . }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-prometheus
+spec:
+  selector:
+    app.kubernetes.io/name: pmm
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: prometheus
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+{{- end }}

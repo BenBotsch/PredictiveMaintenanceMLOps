@@ -358,6 +358,36 @@ request dominates; clients should send batches.
 docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
 ```
 
+## Kubernetes
+
+`deploy/` installs the API on Kubernetes. Nothing here changes the serving image.
+
+- `deploy/helm/pmm/` is a Helm chart: two API replicas, probes on `/health` and `/ready`, a
+  non-root user with a read-only root file system, and the API key from an existing Secret
+  (`--set apiKeySecret=<name>`, key `api-key`).
+- With `prometheus.enabled` (the default) the chart also runs a Prometheus of a pinned version. It
+  finds every API pod through a headless service, because each pod counts only its own requests.
+  Alerts fire when fewer pods are up than the chart asks for, when more than 5 % of requests end in a 5xx, and when a feature's
+  `pmm_drift_psi` passes the alert level of `pmm drift`.
+  The gauge is set only when a pod answers `/drift` and stays until that pod restarts, so this
+  alert can outlast the drift it reports. Prometheus keeps its data in the pod, so
+  a restart loses it.
+- `deploy/terraform/` creates the namespace and the Helm release in a cluster that already exists.
+  `kube_context` has no default, so nothing is installed into the wrong cluster by accident.
+- `deploy/offline/pack.sh <dir>` writes the images, the chart, an installer and checksums into one
+  directory. `install.sh <kind cluster>` in that directory checks the sums and installs without
+  network access.
+
+```bash
+uv run pmm export && docker build -t pmm:0.3.0 .
+kind create cluster --name pmm && kind load docker-image pmm:0.3.0 --name pmm
+helm install pmm deploy/helm/pmm --wait
+kubectl port-forward svc/pmm-api 8000:8000
+```
+
+CI installs the chart into a kind cluster, sends a request and waits until Prometheus reports a
+scraped target of each of the two pods as up.
+
 ## Design decisions
 
 - **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
@@ -390,6 +420,7 @@ tests/         unit tests and an end-to-end test on invented data
 results/       training run, report summary and Markdown tables
 docs/          model card, figures for the README and the web (see docs/figures/README.md)
 Dockerfile     serving image, non-root
+deploy/        Helm chart with Prometheus, Terraform, offline bundle
 .github/       CI: lint, types, tests with coverage; then the full pipeline on the real data up
                to the report, drift and evaluate on the test split and requests against the
                running container; Dependabot
