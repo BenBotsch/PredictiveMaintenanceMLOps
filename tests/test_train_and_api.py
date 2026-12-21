@@ -3,10 +3,12 @@ import logging
 import shutil
 from pathlib import Path
 
+import mlflow.artifacts
 import mlflow.models
 import pytest
 import sklearn
 from fastapi.testclient import TestClient
+from mlflow.tracking import MlflowClient
 
 from pmm import bundle, drift, train
 from pmm.api import create_app
@@ -48,6 +50,27 @@ def test_a_worse_retraining_keeps_the_champion(splits: Splits, tracking: str) ->
     assert (outcome.version, outcome.promoted) == ("2", False)
     assert train.export(tracking, splits, Path("bundle")).joinpath("metadata.json").is_file()
     assert bundle.load(Path("bundle")).metadata.version == "1"
+
+
+def test_the_champion_is_compared_on_the_new_validation_split(
+    splits: Splits, tracking: str
+) -> None:
+    train.run(splits, tracking, log=lambda _: None)
+    # The score on the old data must not decide: with it, no new model could ever win.
+    MlflowClient().set_model_version_tag(train.MODEL_NAME, "1", "val_pr_auc", "1.0")
+
+    outcome = train.run(splits, tracking, log=lambda _: None)
+
+    assert (outcome.version, outcome.promoted) == ("2", True)
+
+
+def test_a_logged_model_pins_its_requirements(splits: Splits, tracking: str) -> None:
+    outcome = train.run(splits, tracking, log=lambda _: None)
+
+    model = mlflow.artifacts.download_artifacts(f"models:/{train.MODEL_NAME}/{outcome.version}")
+    pinned = Path(model, "requirements.txt").read_text(encoding="utf-8").split()
+    assert f"scikit-learn=={sklearn.__version__}" in pinned
+    assert {line.split("==")[0] for line in pinned} >= set(train.REQUIREMENTS)
 
 
 def test_bundle_keeps_threshold_and_test_metrics(served: bundle.Bundle) -> None:

@@ -2,12 +2,14 @@
 
 Every candidate becomes one MLflow run with its parameters, validation metrics and model. The
 best run by validation PR-AUC is registered; it gets the ``champion`` alias only if it is at
-least as good as the current champion, so a worse retraining never replaces a better model.
+least as good as the current champion on the same validation split, so a worse retraining never
+replaces a better model, also after the data has changed.
 The test split is scored once, for the registered model only.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib.metadata import version as installed_version
 from pathlib import Path
 
 import mlflow
@@ -31,6 +33,8 @@ from pmm.model import (
 
 MODEL_NAME = "ai4i-machine-failure"
 ALIAS = "champion"
+# Named here, because MLflow otherwise loads every model in a new process to find them.
+REQUIREMENTS = ("numpy", "pandas", "scikit-learn", "skops")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +99,7 @@ def run(
                 name="model",
                 input_example=features.head(3),
                 skops_trusted_types=TRUSTED_TYPES,
+                pip_requirements=[f"{r}=={installed_version(r)}" for r in REQUIREMENTS],
             )
             candidates.append(Candidate(name, active.info.run_id, info.model_uri, val))
             log(f"{name:<22} val PR-AUC {val.pr_auc:.3f}  F1 {val.f1:.3f}")
@@ -110,7 +115,7 @@ def run(
     version = mlflow.register_model(best.model_uri, MODEL_NAME).version
     client.set_model_version_tag(MODEL_NAME, version, "val_pr_auc", str(best.val.pr_auc))
     client.set_model_version_tag(MODEL_NAME, version, "threshold", str(best.val.threshold))
-    champion = _champion_pr_auc(client)
+    champion = _champion_pr_auc(client, splits.val)
     promoted = champion is None or best.val.pr_auc >= champion
     if promoted:
         client.set_registered_model_alias(MODEL_NAME, ALIAS, version)
@@ -119,12 +124,14 @@ def run(
     return Outcome(candidates, best, str(version), test, promoted)
 
 
-def _champion_pr_auc(client: MlflowClient) -> float | None:
+def _champion_pr_auc(client: MlflowClient, val: pd.DataFrame) -> float | None:
+    """PR-AUC of the current champion on ``val``; its own training may have used other data."""
     try:
-        version = client.get_model_version_by_alias(MODEL_NAME, ALIAS)
+        client.get_model_version_by_alias(MODEL_NAME, ALIAS)
     except MlflowException:
         return None
-    return float(version.tags["val_pr_auc"])
+    model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@{ALIAS}")
+    return score(val[TARGET], _probability(model, val), 0.5).pr_auc
 
 
 def export(tracking_uri: str, splits: Splits, directory: Path) -> Path:
