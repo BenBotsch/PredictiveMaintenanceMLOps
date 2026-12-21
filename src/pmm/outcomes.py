@@ -7,6 +7,8 @@ compares precision and recall with the test metrics stored in the bundle.
 A metric counts as below only if even the upper end of its 95 % Wilson interval is under the test
 value, so a few unlucky cases do not raise an alarm. The test value itself is taken as exact,
 because the bundle does not store the counts behind it.
+
+The CSV checks are here for both commands: ``pmm drift`` reads the same readings without labels.
 """
 
 import math
@@ -74,41 +76,59 @@ def wilson(detected: int, total: int, z: float = 1.96) -> tuple[float, float]:
     return max(0.0, min(share, centre - half)), min(1.0, max(share, centre + half))
 
 
-def load(path: Path) -> pd.DataFrame:
-    """Read labelled readings from a CSV and check them like the API checks its input.
-
-    Columns other than the readings and ``failure`` are ignored.
-
-    Raises:
-        DatasetError: If the file cannot be read, is empty, lacks a column, has a label other
-            than 0 or 1 or has a reading that the API would reject.
-    """
+def _read(path: Path, columns: list[str]) -> pd.DataFrame:
+    """Read a CSV that has at least these columns and one row."""
     try:
         frame = pd.read_csv(path)
     except (OSError, ValueError) as error:
         msg = f"cannot read {path}: {error}"
         raise DatasetError(msg) from error
-    columns = list(Reading.model_fields)
-    missing = [c for c in [*columns, TARGET] if c not in frame.columns]
+    missing = [c for c in columns if c not in frame.columns]
     if missing:
         msg = f"{path} lacks the columns {', '.join(missing)}"
         raise DatasetError(msg)
     if frame.empty:
         msg = f"{path} has no readings"
         raise DatasetError(msg)
-    wrong = ~frame[TARGET].isin([0, 1]).to_numpy()
-    if wrong.any():
-        msg = f"{path}, data row {int(wrong.argmax()) + 1}: {TARGET} must be 0 or 1"
-        raise DatasetError(msg)
+    return frame
+
+
+def _validate(path: Path, frame: pd.DataFrame) -> pd.DataFrame:
+    """The readings of a frame, each checked like the API checks its input."""
     readings = []
-    for row, record in enumerate(frame[columns].to_dict("records"), start=1):
+    records = frame[list(Reading.model_fields)].to_dict("records")
+    for row, record in enumerate(records, start=1):
         try:
             readings.append(Reading.model_validate(record).model_dump())
         except ValidationError as error:
             first = error.errors()[0]
             msg = f"{path}, data row {row}: {first['loc'][0]}: {first['msg']}"
             raise DatasetError(msg) from error
-    return pd.DataFrame(readings).assign(**{TARGET: frame[TARGET].to_numpy().astype(int)})
+    return pd.DataFrame(readings)
+
+
+def load_readings(path: Path) -> pd.DataFrame:
+    """Read readings from a CSV; other columns are ignored.
+
+    Raises:
+        DatasetError: If the file cannot be read, is empty, lacks a column or has a reading that
+            the API would reject.
+    """
+    return _validate(path, _read(path, list(Reading.model_fields)))
+
+
+def load(path: Path) -> pd.DataFrame:
+    """Read labelled readings: like ``load_readings``, plus the ``failure`` column.
+
+    Raises:
+        DatasetError: As ``load_readings``, and for a label other than 0 or 1.
+    """
+    frame = _read(path, [*Reading.model_fields, TARGET])
+    wrong = ~frame[TARGET].isin([0, 1]).to_numpy()
+    if wrong.any():
+        msg = f"{path}, data row {int(wrong.argmax()) + 1}: {TARGET} must be 0 or 1"
+        raise DatasetError(msg)
+    return _validate(path, frame).assign(**{TARGET: frame[TARGET].to_numpy().astype(int)})
 
 
 def compare(served: Bundle, frame: pd.DataFrame) -> Comparison:

@@ -208,6 +208,9 @@ stability index: below 0.1 is ok, from 0.1 a warning, from 0.25 an alert. On the
 feature stays below 0.01; adding 8 Nm to every torque reading, as a miscalibrated sensor would,
 gives a PSI of 0.59 for torque and an alert, while the other features stay unchanged.
 
+The CSV for `pmm drift` needs the six columns of a reading; further columns are ignored. Like
+`/drift`, the command stops at a reading that the API would reject.
+
 The minimum batch size comes from sampling noise. Without any drift, a batch of n readings has an
 expected PSI of about 9 · (1/n + 1/N) against the ten bins of N training rows. For 100 readings
 that is 0.091, almost the warning threshold, and random batches of 100 unseen rows warned for at
