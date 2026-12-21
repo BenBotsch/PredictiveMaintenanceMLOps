@@ -22,7 +22,8 @@ in the training data, and any use of the score as a calibrated probability.
   the features) by PR-AUC on the validation split.
 - Threshold 0.781, the value with the highest F1 on validation.
 - Shipped as a skops bundle with the threshold, the test metrics and their counts, the library
-  versions and the drift reference. Loading it trusts only an explicit list of types.
+  versions, the drift reference and the SHA-256 of the model file, which loading checks. Loading
+  trusts only an explicit list of types.
 
 ## Data
 

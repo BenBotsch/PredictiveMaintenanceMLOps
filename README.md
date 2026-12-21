@@ -1,4 +1,8 @@
-# Predictive maintenance MLOps
+<div align="center">
+
+# Predictive Maintenance MLOps
+
+**From a pinned dataset to a monitored API: the whole lifecycle of a small model.**
 
 [![CI](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
@@ -6,12 +10,15 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 ![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
 
-The case study with context and results is on [my portfolio](https://portfolio.bennybotsch.workers.dev/en/projects/predictive-maintenance-mlops/).
+[Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
+[Drift](#drift) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
   <img alt="Test PR-AUC 0.88 (95% interval 0.80 to 0.95), 37 of 51 failures found with 2 false alarms on 1,500 unseen operations, drift alert at PSI 0.59 for a torque sensor shifted by 8 Nm." src="docs/figures/card.png">
 </picture>
+
+</div>
 
 Predicts machine failures in milling operations on the AI4I 2020 dataset and carries the model
 through the whole lifecycle: a pinned dataset, tracked training runs, a model registry with a
@@ -19,6 +26,8 @@ promotion rule, an exported serving bundle, an HTTP API with Prometheus metrics 
 in a container, a drift check on incoming readings, a comparison with labelled outcomes and a
 reproducible report with every figure and table below. The model is deliberately simple; the point
 is the path around it.
+
+The case study with context and results is on [my portfolio](https://portfolio.bennybotsch.workers.dev/en/projects/predictive-maintenance-mlops/).
 
 ```text
 pmm download   UCI archive, checked against a pinned SHA-256
@@ -53,6 +62,42 @@ flowchart LR
     F --> H["/predict /drift /metrics"]
     G --> I[results/ and docs/figures/]
 ```
+
+## Quick start
+
+Needs [uv](https://docs.astral.sh/uv/) and, for the container, Docker.
+
+```sh
+uv sync
+uv run pmm download
+uv run pmm train          # MLflow tracking and registry in mlflow.db
+uv run pmm export         # writes bundle/
+uv run pmm report         # writes results/ and docs/figures/
+uv run pmm serve          # http://127.0.0.1:8000/docs
+uv run pytest --cov       # runs on invented data, no download needed
+```
+
+Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
+`pmm train` registers a new version and keeps the champion unless the new one is at least as good.
+`pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
+`pmm evaluate <csv>` check later readings against the exported bundle.
+
+```sh
+docker build -t pmm .
+docker run --rm -p 8000:8000 pmm
+curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
+  -d '{"readings": [{"type": "L", "air_temp_k": 302.0, "process_temp_k": 310.5,
+       "rotational_speed_rpm": 1300, "torque_nm": 68.0, "tool_wear_min": 220}]}'
+curl -s http://127.0.0.1:8000/metrics | grep pmm_
+```
+
+```json
+{"model_version": "1", "threshold": 0.781,
+ "predictions": [{"failure_probability": 0.999906, "failure": true}]}
+```
+
+For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
+`figkit check` on every commit.
 
 ## Results
 
@@ -298,42 +343,6 @@ Measured in-process with `TestClient` on the development machine (50 repeats):
 Scoring 1,000 readings takes only about twice as long as scoring one, so the fixed cost per
 request dominates; clients should send batches.
 
-## Run it
-
-Needs [uv](https://docs.astral.sh/uv/) and, for the container, Docker.
-
-```sh
-uv sync
-uv run pmm download
-uv run pmm train          # MLflow tracking and registry in mlflow.db
-uv run pmm export         # writes bundle/
-uv run pmm report         # writes results/ and docs/figures/
-uv run pmm serve          # http://127.0.0.1:8000/docs
-uv run pytest --cov       # runs on invented data, no download needed
-```
-
-Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
-`pmm train` registers a new version and keeps the champion unless the new one is at least as good.
-`pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
-`pmm evaluate <csv>` check later readings against the exported bundle.
-
-```sh
-docker build -t pmm .
-docker run --rm -p 8000:8000 pmm
-curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
-  -d '{"readings": [{"type": "L", "air_temp_k": 302.0, "process_temp_k": 310.5,
-       "rotational_speed_rpm": 1300, "torque_nm": 68.0, "tool_wear_min": 220}]}'
-curl -s http://127.0.0.1:8000/metrics | grep pmm_
-```
-
-```json
-{"model_version": "1", "threshold": 0.781,
- "predictions": [{"failure_probability": 0.999906, "failure": true}]}
-```
-
-For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
-`figkit check` on every commit.
-
 ## Operating the API
 
 - `PMM_API_KEY`: if set, `/predict`, `/drift`, `/metadata` and `/metrics` need the key in the
@@ -356,6 +365,8 @@ docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
   model and the numpy and skops that wrote the file. Loading it with other versions logs a
   `library_mismatch` warning. A bundle from before these fields is rejected; `pmm export`
   writes a new one.
+- **A bundle is whole or rejected.** Each file is written next to its target and then renamed, and
+  the metadata holds the SHA-256 of the model file. Loading refuses a model that does not match.
 - **skops instead of pickle.** Loading a bundle runs no code beyond an explicit list of trusted
   types (the feature function and the boosting trees).
 - **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
