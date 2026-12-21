@@ -46,6 +46,21 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _drift(csv: Path, directory: Path) -> None:
+    """Print the PSI of a batch of readings against the training data of the bundle."""
+    from pmm import bundle, drift, outcomes
+    from pmm.data import DatasetError
+
+    try:
+        frame = outcomes.load_readings(csv)
+    except DatasetError as error:
+        raise SystemExit(str(error)) from error
+    if len(frame) < drift.MIN_BATCH:
+        raise SystemExit(f"drift needs at least {drift.MIN_BATCH} readings, got {len(frame)}")
+    for item in drift.report(bundle.load(directory).metadata.reference, frame):
+        print(f"{item.feature:<22} PSI {item.psi:.4f}  {item.level}")
+
+
 def _evaluate(csv: Path, directory: Path) -> None:
     """Print how the bundle does on labelled readings; exit with ``EXIT_BELOW`` if worse."""
     from pmm import bundle, outcomes
@@ -122,14 +137,6 @@ def main(argv: list[str] | None = None) -> None:
         app = create_app(bundle.load(args.bundle), api_key=os.environ.get("PMM_API_KEY") or None)
         uvicorn.run(app, host=args.host, port=args.port, access_log=False)
     elif args.command == "drift":
-        import pandas as pd
-
-        from pmm import bundle, drift
-
-        frame = pd.read_csv(args.csv)
-        if len(frame) < drift.MIN_BATCH:
-            raise SystemExit(f"drift needs at least {drift.MIN_BATCH} readings, got {len(frame)}")
-        for item in drift.report(bundle.load(args.bundle).metadata.reference, frame):
-            print(f"{item.feature:<22} PSI {item.psi:.4f}  {item.level}")
+        _drift(args.csv, args.bundle)
     elif args.command == "evaluate":
         _evaluate(args.csv, args.bundle)
