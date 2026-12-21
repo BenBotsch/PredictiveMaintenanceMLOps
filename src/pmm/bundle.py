@@ -6,9 +6,10 @@ training data.
 
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, fields, replace
+from dataclasses import asdict, dataclass, fields, replace
 from importlib.metadata import version as installed_version
 from pathlib import Path
 
@@ -24,13 +25,13 @@ from pmm.model import TRUSTED_TYPES
 MODEL_FILE = "model.skops"
 METADATA_FILE = "metadata.json"
 BINS = 10
-SCHEMA_VERSION = 1
-# A model is only valid for the library versions that wrote it.
-RUNTIME_PACKAGES = ("scikit-learn", "numpy")
+# What fits, writes and reads the model; another version may fail to load it or score differently.
+LIBRARIES = ("numpy", "scikit-learn", "skops")
+LOG = logging.getLogger("pmm.bundle")
 
 
-class BundleError(Exception):
-    """The bundle is incomplete, altered, of another schema or built for other libraries."""
+class BundleError(ValueError):
+    """A bundle that this version cannot read or whose files do not belong together."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,12 +43,14 @@ class Metadata:
     run_id: str
     threshold: float
     test_metrics: dict[str, float]
+    # Confusion matrix of the test split: the cases behind precision and recall.
+    test_counts: dict[str, int]
+    # Versions of ``LIBRARIES``: scikit-learn as fitted, the others as the file was written.
+    libraries: dict[str, str]
     # Per numeric feature: inner decile edges and the share of training rows in each bin.
     reference: dict[str, dict[str, list[float]]]
-    # Set by :func:`save`: the bundle's schema, the model file's SHA-256 and the library versions.
-    schema_version: int = SCHEMA_VERSION
+    # SHA-256 of the model file, set by :func:`save`.
     model_sha256: str = ""
-    runtime: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +75,21 @@ def reference_of(train: pd.DataFrame) -> dict[str, dict[str, list[float]]]:
     return reference
 
 
+def installed_libraries() -> dict[str, str]:
+    """The installed version of each of ``LIBRARIES``."""
+    return {name: installed_version(name) for name in LIBRARIES}
+
+
+def _warn_about_libraries(recorded: dict[str, str]) -> None:
+    differences = {
+        name: {"bundle": recorded.get(name), "installed": installed}
+        for name, installed in installed_libraries().items()
+        if recorded.get(name) != installed
+    }
+    if differences:
+        LOG.warning(json.dumps({"event": "library_mismatch", "differences": differences}))
+
+
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -94,12 +112,7 @@ def save(directory: Path, model: Pipeline, metadata: Metadata) -> Path:
     """
     directory.mkdir(parents=True, exist_ok=True)
     _write_atomic(directory / MODEL_FILE, lambda path: skops.io.dump(model, path))
-    metadata = replace(
-        metadata,
-        schema_version=SCHEMA_VERSION,
-        model_sha256=_sha256(directory / MODEL_FILE),
-        runtime={name: installed_version(name) for name in RUNTIME_PACKAGES},
-    )
+    metadata = replace(metadata, model_sha256=_sha256(directory / MODEL_FILE))
     text = json.dumps(asdict(metadata), indent=2) + "\n"
     _write_atomic(directory / METADATA_FILE, lambda path: path.write_text(text, encoding="utf-8"))
     return directory
@@ -108,23 +121,30 @@ def save(directory: Path, model: Pipeline, metadata: Metadata) -> Path:
 def load(directory: Path) -> Bundle:
     """Read a bundle written by :func:`save`.
 
+    Library versions other than the recorded ones are logged as a warning, not rejected.
+
     Raises:
         FileNotFoundError: If the model or its metadata is missing.
-        BundleError: If the metadata does not fit this code, the model file does not match its
-            SHA-256 or the libraries differ from those that trained the model.
+        BundleError: If another version wrote the metadata and its fields differ, or if the model
+            file does not match its recorded SHA-256.
     """
-    raw = json.loads((directory / METADATA_FILE).read_text(encoding="utf-8"))
-    known = {f.name for f in fields(Metadata)}
-    if not isinstance(raw, dict) or raw.get("schema_version") != SCHEMA_VERSION:
-        raise BundleError(f"{directory} is not a bundle of schema {SCHEMA_VERSION}")
-    if set(raw) != known:
-        raise BundleError(f"{directory} metadata fields differ: {sorted(set(raw) ^ known)}")
-    metadata = Metadata(**raw)
+    content = json.loads((directory / METADATA_FILE).read_text(encoding="utf-8"))
+    missing = [field.name for field in fields(Metadata) if field.name not in content]
+    if missing:
+        msg = (
+            f"{directory} lacks {', '.join(missing)}: an older version wrote it, "
+            "run `pmm export` again"
+        )
+        raise BundleError(msg)
+    unknown = sorted(set(content) - {field.name for field in fields(Metadata)})
+    if unknown:
+        msg = f"{directory} has unknown fields {', '.join(unknown)}: a newer version wrote it"
+        raise BundleError(msg)
+    metadata = Metadata(**content)
     if _sha256(directory / MODEL_FILE) != metadata.model_sha256:
-        raise BundleError(f"{directory / MODEL_FILE} does not match its recorded SHA-256")
-    now = {name: installed_version(name) for name in RUNTIME_PACKAGES}
-    if now != metadata.runtime:
-        raise BundleError(f"bundle was built with {metadata.runtime}, this is {now}")
-    # Only after the checks: skops runs its own type audit on the verified file.
+        msg = f"{directory / MODEL_FILE} does not match its recorded SHA-256"
+        raise BundleError(msg)
+    # Before loading, so the reason is on screen if loading fails.
+    _warn_about_libraries(metadata.libraries)
     model = skops.io.load(directory / MODEL_FILE, trusted=TRUSTED_TYPES)
     return Bundle(model, metadata)

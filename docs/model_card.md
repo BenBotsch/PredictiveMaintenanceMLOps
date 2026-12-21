@@ -21,8 +21,8 @@ in the training data, and any use of the score as a calibrated probability.
 - Chosen among four candidates (logistic regression and gradient boosting, each with and without
   the features) by PR-AUC on the validation split.
 - Threshold 0.781, the value with the highest F1 on validation.
-- Shipped as a skops bundle with the threshold, the test metrics and the drift reference. Loading
-  it trusts only an explicit list of types.
+- Shipped as a skops bundle with the threshold, the test metrics and their counts, the library
+  versions and the drift reference. Loading it trusts only an explicit list of types.
 
 ## Data
 
@@ -74,14 +74,16 @@ At the threshold: 37 failures found, 14 missed, 2 false alarms, 1,447 correct ne
   (population stability index; warning from 0.1, alert from 0.25). On the test split every feature
   stays below 0.01; a torque offset of 8 Nm raises an alert at 0.59. Smaller batches are rejected,
   because at 100 readings sampling noise alone made at least one feature warn in 91% of batches
-  without drift.
+  without drift. `pmm drift <csv>` runs the same check and exits with status 3 on an alert.
 - The drift reference is a random sample of the training rows. Batches of consecutive readings
   differ from it when an input changes slowly: five blocks of 1,000 rows in file order each raised
   an alert for air and process temperature, which follow a random walk in AI4I.
 - `/metrics` exposes request counts and latency, the number of scored readings and predicted
   failures, and the PSI of the last drift batch, for alerting in Prometheus.
-- Drift covers only the inputs. Detecting a drop in accuracy needs labelled outcomes and a
-  scheduled comparison, which this project does not include.
+- Drift covers only the inputs. `pmm evaluate <csv>` compares precision and recall on labelled
+  readings with the test metrics and exits with status 3 if either is short of them by more than
+  the uncertainty of both explains. With 51 test failures, recall has to fall under about 0.59 to
+  count. Collecting the labels and scheduling the run are not part of this project.
 
 ## Operation
 
@@ -90,5 +92,6 @@ At the threshold: 37 failures found, 14 missed, 2 false alarms, 1,447 correct ne
 - The threshold trades missed failures against false alarms. It is chosen by F1 here; in
   operation the cost of each error type should decide it. It is stored next to the model in the
   bundle, so moving it would not need a new model.
-- The API rejects unknown fields, physically impossible values and batches over 1,000 readings,
-  and does not log readings or predictions.
+- The API rejects unknown fields, physically impossible values, `/predict` batches over 1,000
+  readings and request bodies over 2 MiB, and does not log readings or predictions.
+- An API key (`PMM_API_KEY`) is optional; without it every endpoint is open.

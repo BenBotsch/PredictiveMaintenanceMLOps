@@ -11,12 +11,27 @@ def _copy(served: bundle.Bundle, tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_save_records_hash_schema_and_runtime(served: bundle.Bundle, tmp_path: Path) -> None:
+def test_save_records_the_hash_and_leaves_no_temporary_file(
+    served: bundle.Bundle, tmp_path: Path
+) -> None:
     directory = _copy(served, tmp_path)
-    loaded = bundle.load(directory)
-    assert loaded.metadata.schema_version == bundle.SCHEMA_VERSION
-    assert len(loaded.metadata.model_sha256) == 64
-    assert set(loaded.metadata.runtime) == set(bundle.RUNTIME_PACKAGES)
+    assert len(bundle.load(directory).metadata.model_sha256) == 64
+    assert not list(directory.glob("*.tmp"))
+
+
+def test_a_failed_write_keeps_the_previous_bundle(
+    served: bundle.Bundle, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = _copy(served, tmp_path)
+
+    def fail(_model: object, path: Path) -> None:
+        path.write_bytes(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr("skops.io.dump", fail)
+    with pytest.raises(OSError, match="disk full"):
+        bundle.save(directory, served.model, served.metadata)
+    bundle.load(directory)
     assert not list(directory.glob("*.tmp"))
 
 
@@ -28,19 +43,10 @@ def test_load_rejects_a_changed_model_file(served: bundle.Bundle, tmp_path: Path
         bundle.load(directory)
 
 
-@pytest.mark.parametrize(
-    ("change", "message"),
-    [
-        ({"schema_version": 0}, "schema"),
-        ({"extra": 1}, "fields differ"),
-        ({"runtime": {"scikit-learn": "0.0", "numpy": "0.0"}}, "built with"),
-    ],
-)
-def test_load_rejects_foreign_metadata(
-    served: bundle.Bundle, tmp_path: Path, change: dict[str, object], message: str
-) -> None:
+def test_load_rejects_unknown_metadata(served: bundle.Bundle, tmp_path: Path) -> None:
     directory = _copy(served, tmp_path)
     path = directory / bundle.METADATA_FILE
-    path.write_text(json.dumps({**json.loads(path.read_text()), **change}), encoding="utf-8")
-    with pytest.raises(bundle.BundleError, match=message):
+    content = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(json.dumps({**content, "extra": 1}), encoding="utf-8")
+    with pytest.raises(bundle.BundleError, match="extra"):
         bundle.load(directory)

@@ -1,15 +1,23 @@
-"""Command line: ``pmm download | train | export | report | serve | drift``."""
+"""Command line: ``pmm download | train | export | report | serve | drift | evaluate``."""
 
 import argparse
 import json
 import logging
+import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pmm.bundle import Bundle
 
 DATA = Path("data")
 BUNDLE = Path("bundle")
 TRACKING = "sqlite:///mlflow.db"
 RESULTS = Path("results")
 DOCS = Path("docs")
+# 1 is a failed command and 2 a usage error. 3 means the check ran and found something, a drift
+# alert or a weaker model, so a scheduled job can tell that apart.
+EXIT_FINDING = 3
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -30,10 +38,69 @@ def _parser() -> argparse.ArgumentParser:
     serve_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
     serve_cmd.add_argument("--host", default="127.0.0.1")
     serve_cmd.add_argument("--port", type=int, default=8000)
-    drift_cmd = sub.add_parser("drift", help="PSI of a CSV of readings against the training data")
+    drift_cmd = sub.add_parser(
+        "drift",
+        help="PSI of a CSV of readings against the training data",
+        description=f"Exit status {EXIT_FINDING} if any input raises an alert.",
+    )
     drift_cmd.add_argument("csv", type=Path)
     drift_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
+    evaluate_cmd = sub.add_parser(
+        "evaluate",
+        help="precision and recall on labelled readings against the test metrics",
+        description=f"Exit status {EXIT_FINDING} if precision or recall is below the test value.",
+    )
+    evaluate_cmd.add_argument("csv", type=Path, help="readings with a failure column (0 or 1)")
+    evaluate_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
     return parser
+
+
+def _load_bundle(directory: Path) -> "Bundle":
+    """Load a bundle; one of an older version ends the command with what to do."""
+    from pmm import bundle
+
+    try:
+        return bundle.load(directory)
+    except bundle.BundleError as error:
+        raise SystemExit(str(error)) from error
+
+
+def _drift(csv: Path, directory: Path) -> None:
+    """Print the PSI of a batch of readings; exit with ``EXIT_FINDING`` on an alert."""
+    from pmm import drift, outcomes
+    from pmm.data import DatasetError
+
+    try:
+        frame = outcomes.load_readings(csv)
+    except DatasetError as error:
+        raise SystemExit(str(error)) from error
+    if len(frame) < drift.MIN_BATCH:
+        raise SystemExit(f"drift needs at least {drift.MIN_BATCH} readings, got {len(frame)}")
+    items = drift.report(_load_bundle(directory).metadata.reference, frame)
+    for item in items:
+        print(f"{item.feature:<22} PSI {item.psi:.4f}  {item.level}")
+    if any(item.level == "alert" for item in items):
+        raise SystemExit(EXIT_FINDING)
+
+
+def _evaluate(csv: Path, directory: Path) -> None:
+    """Print how the bundle does on labelled readings; exit with ``EXIT_FINDING`` if worse."""
+    from pmm import outcomes
+    from pmm.data import DatasetError
+
+    try:
+        frame = outcomes.load(csv)
+    except DatasetError as error:
+        raise SystemExit(str(error)) from error
+    served = _load_bundle(directory)
+    comparison = outcomes.compare(served, frame)
+    print(
+        f"{len(frame)} readings, model version {served.metadata.version}, "
+        f"threshold {served.metadata.threshold:.3f}"
+    )
+    print(outcomes.table(comparison))
+    if any(metric.below for metric in comparison.metrics):
+        raise SystemExit(EXIT_FINDING)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -65,12 +132,12 @@ def main(argv: list[str] | None = None) -> None:
             (RESULTS / "training.json").write_text(json.dumps(result, indent=2) + "\n")
             print(f"test of {outcome.best.name}: {outcome.test.to_dict()}")
         else:
-            print(train.export(args.tracking_uri, splits.train, args.out))
+            print(train.export(args.tracking_uri, splits, args.out))
     elif args.command == "report":
-        from pmm import bundle, report
+        from pmm import report
         from pmm.data import CSV_NAME, load
 
-        served = bundle.load(args.bundle)
+        served = _load_bundle(args.bundle)
         evaluation = report.evaluate(load(args.data / CSV_NAME, with_modes=True), served)
         evaluation.latency = report.latency(served, load(args.data / CSV_NAME))
         for path in report.write(evaluation, RESULTS):
@@ -82,20 +149,15 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "serve":
         import uvicorn
 
-        from pmm import bundle
         from pmm.api import create_app
 
         # The API logs one JSON line per request; uvicorn's own access log would repeat it.
-        logging.basicConfig(level=logging.INFO, format="%(message)s")
-        app = create_app(bundle.load(args.bundle))
+        level = os.environ.get("PMM_LOG_LEVEL", "INFO").upper()
+        logging.basicConfig(level=level, format="%(message)s")
+        # The key comes from the environment, never from an argument that shows up in `ps`.
+        app = create_app(_load_bundle(args.bundle), api_key=os.environ.get("PMM_API_KEY") or None)
         uvicorn.run(app, host=args.host, port=args.port, access_log=False)
     elif args.command == "drift":
-        import pandas as pd
-
-        from pmm import bundle, drift
-
-        frame = pd.read_csv(args.csv)
-        if len(frame) < drift.MIN_BATCH:
-            raise SystemExit(f"drift needs at least {drift.MIN_BATCH} readings, got {len(frame)}")
-        for item in drift.report(bundle.load(args.bundle).metadata.reference, frame):
-            print(f"{item.feature:<22} PSI {item.psi:.4f}  {item.level}")
+        _drift(args.csv, args.bundle)
+    elif args.command == "evaluate":
+        _evaluate(args.csv, args.bundle)

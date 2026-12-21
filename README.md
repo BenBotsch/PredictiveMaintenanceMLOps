@@ -16,8 +16,9 @@ The case study with context and results is on [my portfolio](https://portfolio.b
 Predicts machine failures in milling operations on the AI4I 2020 dataset and carries the model
 through the whole lifecycle: a pinned dataset, tracked training runs, a model registry with a
 promotion rule, an exported serving bundle, an HTTP API with Prometheus metrics and structured logs
-in a container, a drift check on incoming readings and a reproducible report with every figure and
-table below. The model is deliberately simple; the point is the path around it.
+in a container, a drift check on incoming readings, a comparison with labelled outcomes and a
+reproducible report with every figure and table below. The model is deliberately simple; the point
+is the path around it.
 
 ```text
 pmm download   UCI archive, checked against a pinned SHA-256
@@ -25,7 +26,8 @@ pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registe
                and gets the alias "champion" only if it is at least as good as the current one
 pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
 pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
-pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /metrics
+pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
+pmm evaluate   precision and recall on labelled readings against the test metrics
 docker build   serving image without MLflow, matplotlib and training data
 ```
 
@@ -206,6 +208,11 @@ stability index: below 0.1 is ok, from 0.1 a warning, from 0.25 an alert. On the
 feature stays below 0.01; adding 8 Nm to every torque reading, as a miscalibrated sensor would,
 gives a PSI of 0.59 for torque and an alert, while the other features stay unchanged.
 
+The CSV for `pmm drift` needs the six columns of a reading; further columns are ignored. Like
+`/drift`, the command stops at a reading that the API would reject. It exits with status 3 if any
+input raises an alert, and with 0 for warnings only, so a scheduled job can react. Time-ordered
+readings can raise alerts without any fault (see below).
+
 The minimum batch size comes from sampling noise. Without any drift, a batch of n readings has an
 expected PSI of about 9 · (1/n + 1/N) against the ten bins of N training rows. For 100 readings
 that is 0.091, almost the warning threshold, and random batches of 100 unseen rows warned for at
@@ -217,12 +224,51 @@ walk, and five blocks of 1,000 consecutive rows in file order, one every 2,000 r
 alert for them, although all their values lie inside the training range. Such inputs need longer
 windows or a range check instead.
 
-The check only sees the inputs. Whether the model still predicts well needs labels, i.e. failures
-that actually happened, and a scheduled comparison against them; that is not part of this project.
+The check only sees the inputs. Whether the model still predicts well needs labels.
+
+## Performance on labelled data
+
+`pmm evaluate <csv>` scores readings for which it is known whether the machine failed. The CSV has
+the columns that `pmm drift` reads plus `failure` with 0 or 1; further columns are ignored, and a
+reading that the API would reject stops the run. The command counts hits, misses and false alarms
+at the served threshold and puts precision, recall, F1, PR-AUC and ROC-AUC next to the test
+metrics in the bundle, precision and recall with a 95 % Wilson interval on both sides. The test split with every torque reading raised by 8 Nm gives:
+
+```text
+1500 readings, model version 1, threshold 0.781
+failures found 40, missed 11, false alarms 107, correctly passed 1342
+
+metric       here  95 % interval    test  95 % interval
+precision  0.2721  0.207-0.349    0.9487  0.831-0.986    below
+recall     0.7843  0.654-0.875    0.7255  0.591-0.829
+f1         0.4040                 0.8222
+pr_auc     0.5188                 0.8821
+roc_auc    0.9323                 0.9730
+```
+
+Precision or recall is `below` when it falls short of the test value by more than the uncertainty
+of both explains: the upper limit of the 95 % interval of their difference is under zero
+(Newcombe's method, built from the two Wilson intervals). The exit status is then 3, so a
+scheduled job can react; an unusable file gives 1. Exit status 0 means only that nothing was shown
+to be worse. With few failures the intervals are wide, and a metric with nothing to count is `n/a`.
+
+The 51 failures of the test split limit what this check can show. However many new readings there
+are, recall counts as below only under about 0.59, against 0.73 on the test split.
+
+Read the result with these limits:
+
+- Label every reading of a period, not only the flagged ones. Failures on readings that nobody
+  checked would be missing, and recall would look better than it is.
+- A flag that leads to maintenance can prevent the failure, which then counts as a false alarm.
+- The interval treats readings as independent. Several readings of the same breakdown are not, so
+  it is narrower than it should be.
+
+Collecting the labels and scheduling the run are up to the system around the model.
 
 ## Observability
 
-The API exposes Prometheus metrics at `/metrics` and writes one JSON line per request.
+The API exposes Prometheus metrics at `/metrics` and writes one JSON line per request, including
+requests that end in a 500.
 
 | Metric | Type | Meaning |
 | --- | --- | --- |
@@ -268,7 +314,8 @@ uv run pytest --cov       # runs on invented data, no download needed
 
 Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
 `pmm train` registers a new version and keeps the champion unless the new one is at least as good.
-`pmm report --no-figures` writes only the JSON and Markdown results.
+`pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
+`pmm evaluate <csv>` check later readings against the exported bundle.
 
 ```sh
 docker build -t pmm .
@@ -287,17 +334,34 @@ curl -s http://127.0.0.1:8000/metrics | grep pmm_
 For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
 `figkit check` on every commit.
 
+## Operating the API
+
+- `PMM_API_KEY`: if set, `/predict`, `/drift`, `/metadata` and `/metrics` need the key in the
+  `X-API-Key` header; without it the API is open. `/health` (process is up) and `/ready` (the model
+  can score a reading, else 503) never need a key, so probes work. A Prometheus scraper has to send
+  the header too. TLS and rate limiting belong to a reverse proxy in front of the container.
+- Request bodies over 2 MiB get 413; `/drift` takes up to 10,000 readings per request.
+- `PMM_LOG_LEVEL` sets the log level (default `INFO`).
+
+```sh
+docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
+```
+
 ## Design decisions
 
 - **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
   The image installs only the main dependencies and reads the bundle: model, threshold, test
-  metrics and drift reference.
+  metrics with the counts behind them, library versions and drift reference.
+- **Library versions travel with the model.** The bundle records the scikit-learn that fitted the
+  model and the numpy and skops that wrote the file. Loading it with other versions logs a
+  `library_mismatch` warning. A bundle from before these fields is rejected; `pmm export`
+  writes a new one.
 - **skops instead of pickle.** Loading a bundle runs no code beyond an explicit list of trusted
   types (the feature function and the boosting trees).
 - **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
   alias, so serving never silently gets worse. A test retrains on noisy data to check that.
-- **Strict input validation.** Unknown fields, impossible values and batches over 1,000 readings
-  are rejected with 422.
+- **Strict input validation.** Unknown fields, impossible values and `/predict` batches over 1,000
+  readings are rejected with 422.
 - **Report from the bundle.** `pmm report` evaluates exactly what is served, not the training run,
   and reproduces the test metrics in the bundle to the last digit.
 - **Figures as code.** Every image is rendered from the report data with
@@ -308,13 +372,14 @@ For local checks before a commit: `uv run pre-commit install` runs Ruff, the for
 ## Layout
 
 ```text
-src/pmm/       data, model, train (MLflow), bundle, drift, api, report, figures, cli
+src/pmm/       data, model, train (MLflow), bundle, drift, outcomes, api, report, figures, cli
 tests/         unit tests and an end-to-end test on invented data
 results/       training run, report summary and Markdown tables
 docs/          model card, figures for the README and the web (see docs/figures/README.md)
 Dockerfile     serving image, non-root
 .github/       CI: lint, types, tests with coverage; then the full pipeline on the real data up
-               to the report and requests against the running container; Dependabot
+               to the report, drift and evaluate on the test split and requests against the
+               running container; Dependabot
 ```
 
 ## Data and citation

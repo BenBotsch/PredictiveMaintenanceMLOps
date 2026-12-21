@@ -25,6 +25,7 @@ from pmm.model import (
     best_threshold,
     build,
     candidate_name,
+    confusion,
     score,
 )
 
@@ -126,8 +127,10 @@ def _champion_pr_auc(client: MlflowClient) -> float | None:
     return float(version.tags["val_pr_auc"])
 
 
-def export(tracking_uri: str, train: pd.DataFrame, directory: Path) -> Path:
-    """Write the current champion as a serving bundle, with the drift reference of ``train``.
+def export(tracking_uri: str, splits: Splits, directory: Path) -> Path:
+    """Write the current champion as a serving bundle.
+
+    The drift reference comes from the training split, the test counts from the test split.
 
     Raises:
         MlflowException: If no model has the champion alias.
@@ -137,15 +140,22 @@ def export(tracking_uri: str, train: pd.DataFrame, directory: Path) -> Path:
     version = client.get_model_version_by_alias(MODEL_NAME, ALIAS)
     run_id = str(version.run_id)
     metrics = client.get_run(run_id).data.metrics
+    uri = f"models:/{MODEL_NAME}@{ALIAS}"
+    model = mlflow.sklearn.load_model(uri)
+    threshold = float(version.tags["threshold"])
+    flagged = _probability(model, splits.test) >= threshold
+    # The version the model was fitted with, which an export after an update must not hide.
+    fitted_with = mlflow.models.get_model_info(uri).flavors["sklearn"]["sklearn_version"]
     metadata = bundle.Metadata(
         name=MODEL_NAME,
         version=str(version.version),
         run_id=run_id,
-        threshold=float(version.tags["threshold"]),
+        threshold=threshold,
         test_metrics={
             k.removeprefix("test_"): v for k, v in metrics.items() if k.startswith("test_")
         },
-        reference=bundle.reference_of(train),
+        test_counts=confusion(splits.test[TARGET].to_numpy() == 1, flagged),
+        libraries=bundle.installed_libraries() | {"scikit-learn": fitted_with},
+        reference=bundle.reference_of(splits.train),
     )
-    model = mlflow.sklearn.load_model(f"models:/{MODEL_NAME}@{ALIAS}")
     return bundle.save(directory, model, metadata)

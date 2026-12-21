@@ -1,8 +1,12 @@
 # Serving image: the API with one exported bundle, without MLflow or the training data.
 # Build after `pmm export`, so that bundle/ exists.
-FROM python:3.12-slim
+# A stage of its own, so that Dependabot sees new uv versions.
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
-COPY --from=ghcr.io/astral-sh/uv:0.8 /uv /usr/local/bin/uv
+# Patch version and digest: a new patch release reaches Dependabot as a version update.
+FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+
+COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /app

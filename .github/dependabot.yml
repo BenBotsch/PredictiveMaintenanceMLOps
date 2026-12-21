@@ -18,3 +18,9 @@ updates:
     target-branch: develop
     schedule:
       interval: monthly
+    ignore:
+      # pyproject.toml allows 3.12 only, so just patch releases of the image.
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor

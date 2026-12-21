@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -30,7 +32,7 @@ def splits() -> Splits:
 
 
 @pytest.fixture(scope="session")
-def served(tmp_path_factory: pytest.TempPathFactory) -> bundle.Bundle:
+def bundle_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """One trained and exported bundle, shared by all tests that only read it."""
     root = tmp_path_factory.mktemp("served")
     tracking = f"sqlite:///{(root / 'mlflow.db').as_posix()}"
@@ -39,4 +41,9 @@ def served(tmp_path_factory: pytest.TempPathFactory) -> bundle.Bundle:
     with pytest.MonkeyPatch.context() as patch:
         patch.chdir(root)
         train.run(parts, tracking, log=lambda _: None)
-        return bundle.load(train.export(tracking, parts.train, root / "bundle"))
+        return train.export(tracking, parts, root / "bundle").resolve()
+
+
+@pytest.fixture(scope="session")
+def served(bundle_dir: Path) -> bundle.Bundle:
+    return bundle.load(bundle_dir)
