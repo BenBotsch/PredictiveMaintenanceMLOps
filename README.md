@@ -28,6 +28,8 @@ reproducible report with every figure and table below. The model is deliberately
 is the path around it.
 
 The case study with context and results is on [my portfolio](https://portfolio.bennybotsch.workers.dev/en/projects/predictive-maintenance-mlops/).
+To build the same path around your own data, start from
+[MLOpsTemplate](https://github.com/BenBotsch/MLOpsTemplate).
 
 ```text
 pmm download   UCI archive, checked against a pinned SHA-256
