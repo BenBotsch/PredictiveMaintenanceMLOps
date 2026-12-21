@@ -1,11 +1,14 @@
+import json
+import logging
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from pmm import bundle, train
+from pmm import bundle, drift, train
 from pmm.api import create_app
 from pmm.data import TARGET, Splits
+from pmm.model import CANDIDATES
 from tests.conftest import readings
 
 
@@ -16,18 +19,12 @@ def tracking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     return f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}"
 
 
-@pytest.fixture
-def served(splits: Splits, tracking: str, tmp_path: Path) -> bundle.Bundle:
-    train.run(splits, tracking, log=lambda _: None)
-    return bundle.load(train.export(tracking, splits.train, tmp_path / "bundle"))
-
-
 def test_training_registers_the_best_candidate_and_promotes_it(
     splits: Splits, tracking: str
 ) -> None:
     outcome = train.run(splits, tracking, log=lambda _: None)
 
-    assert len(outcome.candidates) == len(train.CANDIDATES)
+    assert len(outcome.candidates) == len(CANDIDATES)
     assert outcome.best.val.pr_auc == max(c.val.pr_auc for c in outcome.candidates)
     assert (outcome.version, outcome.promoted) == ("1", True)
 
@@ -97,10 +94,10 @@ def test_predict_rejects_empty_and_oversized_batches(served: bundle.Bundle, coun
 
 def test_drift_needs_a_batch_and_reports_a_shift(served: bundle.Bundle) -> None:
     client = TestClient(create_app(served))
-    shifted = readings(300, seed=5)
+    shifted = readings(drift.MIN_BATCH, seed=5)
     shifted["air_temp_k"] += 8
 
-    too_small = client.post("/drift", json={"readings": [READING]})
+    too_small = client.post("/drift", json={"readings": [READING] * (drift.MIN_BATCH - 1)})
     response = client.post(
         "/drift", json={"readings": shifted.drop(columns=[TARGET]).to_dict("records")}
     )
@@ -124,6 +121,9 @@ def test_api_key_protects_everything_except_the_probes(served: bundle.Bundle) ->
     assert client.post("/predict", json=body).status_code == 401
     assert client.post("/predict", json=body, headers={"X-API-Key": "wrong"}).status_code == 401
     assert client.get("/metadata").status_code == 401
+    assert client.get("/metrics").status_code == 401
+    assert client.post("/drift", json=body).status_code == 401
+    assert client.get("/metrics", headers={"X-API-Key": "s3cret"}).status_code == 200
     assert client.post("/predict", json=body, headers={"X-API-Key": "s3cret"}).status_code == 200
     assert client.get("/health").status_code == 200
     assert client.get("/ready").status_code == 200
@@ -155,14 +155,104 @@ def test_oversized_bodies_get_413(served: bundle.Bundle) -> None:
     assert (declared.status_code, chunked.status_code, small.status_code) == (413, 413, 200)
 
 
-def test_requests_are_logged_with_an_id(
+def test_metrics_count_requests_and_predictions(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served))
+    risky = READING | {"torque_nm": 70.0}
+    client.post("/predict", json={"readings": [READING, risky]})
+    client.post("/predict", json={"readings": []})
+
+    text = client.get("/metrics").text
+
+    assert 'pmm_requests_total{method="POST",route="/predict",status="200"} 1.0' in text
+    assert 'pmm_requests_total{method="POST",route="/predict",status="422"} 1.0' in text
+    assert "pmm_readings_scored_total 2.0" in text
+    assert "pmm_failures_predicted_total 1.0" in text
+    assert 'pmm_model_info{name="ai4i-machine-failure"' in text
+
+
+def test_metrics_of_two_apps_are_separate(served: bundle.Bundle) -> None:
+    first, second = TestClient(create_app(served)), TestClient(create_app(served))
+    first.post("/predict", json={"readings": [READING]})
+
+    assert "pmm_readings_scored_total 0.0" in second.get("/metrics").text
+
+
+def test_unknown_paths_share_one_metric_label(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served))
+    client.get("/nothing-here")
+    client.get("/also-nothing")
+
+    text = client.get("/metrics").text
+
+    assert 'route="unmatched",status="404"} 2.0' in text
+    assert "nothing-here" not in text
+
+
+def test_drift_sets_the_psi_gauge(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served))
+    batch = readings(drift.MIN_BATCH, seed=3).drop(columns=[TARGET]).to_dict("records")
+    client.post("/drift", json={"readings": batch})
+
+    assert 'pmm_drift_psi{feature="torque_nm"}' in client.get("/metrics").text
+
+
+@pytest.mark.parametrize(
+    ("sent", "echoed"),
+    [("abc-123", True), ("", False), ("x" * 65, False), ("bad id;rm", False)],
+)
+def test_request_id_is_echoed_only_when_plain(
+    served: bundle.Bundle, sent: str, echoed: bool
+) -> None:
+    response = TestClient(create_app(served)).get("/health", headers={"X-Request-ID": sent})
+
+    returned = response.headers["X-Request-ID"]
+    assert (returned == sent) is echoed
+    assert returned
+
+
+def test_each_request_is_logged_as_json_without_readings(
     served: bundle.Bundle, caplog: pytest.LogCaptureFixture
 ) -> None:
     client = TestClient(create_app(served))
 
-    with caplog.at_level("INFO", logger="pmm.api"):
-        response = client.get("/health", headers={"X-Request-ID": "abc"})
+    with caplog.at_level(logging.INFO, logger="pmm.api"):
+        client.post("/predict", json={"readings": [READING]}, headers={"X-Request-ID": "r1"})
 
-    fields = vars(caplog.records[-1])
-    assert response.headers["X-Request-ID"] == "abc"
-    assert (fields["request_id"], fields["path"], fields["status"]) == ("abc", "/health", 200)
+    entry = json.loads(caplog.records[-1].getMessage())
+    assert entry | {"duration_ms": 0} == {
+        "event": "request",
+        "request_id": "r1",
+        "method": "POST",
+        "route": "/predict",
+        "status": 200,
+        "duration_ms": 0,
+    }
+    assert "torque" not in caplog.text
+
+
+def test_a_crashing_request_is_counted_and_logged_as_500(
+    served: bundle.Bundle, caplog: pytest.LogCaptureFixture
+) -> None:
+    class Broken:
+        def predict_proba(self, _: object) -> None:
+            raise RuntimeError("broken")
+
+    app = create_app(bundle.Bundle(Broken(), served.metadata))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    with caplog.at_level(logging.INFO, logger="pmm.api"):
+        response = client.post("/predict", json={"readings": [READING]})
+
+    entry = json.loads(caplog.records[-1].getMessage())
+    assert response.status_code == 500
+    assert (entry["route"], entry["status"]) == ("/predict", 500)
+    text = client.get("/metrics").text
+    assert 'pmm_requests_total{method="POST",route="/predict",status="500"} 1.0' in text
+
+
+def test_the_largest_drift_batch_fits_the_body_limit(served: bundle.Bundle) -> None:
+    batch = readings(10_000, seed=3).drop(columns=[TARGET]).to_dict("records")
+
+    response = TestClient(create_app(served)).post("/drift", json={"readings": batch})
+
+    assert response.status_code == 200

@@ -1,6 +1,12 @@
-"""HTTP API that serves a bundle: predictions, model metadata and an input drift check."""
+"""HTTP API that serves a bundle: predictions, model metadata and an input drift check.
+
+Every request is counted and timed for Prometheus at ``/metrics`` and written as one JSON log
+line with a request ID. Logs and metrics carry no readings, only paths, status codes, timings and
+counts, so nothing about a machine leaves the service through them.
+"""
 
 import contextlib
+import json
 import logging
 import secrets
 import time
@@ -12,18 +18,26 @@ import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    Histogram,
+    Info,
+    generate_latest,
+)
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from pmm import drift
-from pmm.bundle import Bundle
+from pmm.bundle import Bundle, Metadata
 
-log = logging.getLogger("pmm.api")
+LOG = logging.getLogger("pmm.api")
 
 # 1,000 readings are about 150 KB and 10,000 about 1.5 MB, so 2 MiB leaves room for both.
 MAX_BODY_BYTES = 2 * 1024 * 1024
 API_KEY_HEADER = "X-API-Key"
-REQUEST_ID_HEADER = "X-Request-ID"
 
 
 class Reading(BaseModel):
@@ -61,9 +75,9 @@ class PredictOut(BaseModel):
 
 
 class DriftIn(BaseModel):
-    """A batch of recent readings. Fewer than 100 make the PSI too noisy to read."""
+    """A batch of recent readings, at least ``drift.MIN_BATCH``, so noise alone does not warn."""
 
-    readings: list[Reading] = Field(min_length=100, max_length=10_000)
+    readings: list[Reading] = Field(min_length=drift.MIN_BATCH, max_length=10_000)
 
 
 class FeatureDriftOut(BaseModel):
@@ -152,6 +166,56 @@ class BodyLimit:
         await response(scope, receive, send)
 
 
+REQUEST_ID = "X-Request-ID"
+# A client-supplied request ID is echoed only if it is short and plain, so it cannot inject
+# anything into the logs.
+_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+
+
+class _Metrics:
+    """Prometheus metrics of one app, in their own registry so that apps do not share them."""
+
+    def __init__(self, meta: Metadata) -> None:
+        self.registry = CollectorRegistry()
+        self.requests = Counter(
+            "pmm_requests",
+            "HTTP requests by route and status code.",
+            ["method", "route", "status"],
+            registry=self.registry,
+        )
+        self.latency = Histogram(
+            "pmm_request_duration_seconds",
+            "Time to answer a request, by route.",
+            ["route"],
+            buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5),
+            registry=self.registry,
+        )
+        self.readings = Counter(
+            "pmm_readings_scored", "Readings scored by /predict.", registry=self.registry
+        )
+        self.failures = Counter(
+            "pmm_failures_predicted",
+            "Readings above the threshold, i.e. predicted failures.",
+            registry=self.registry,
+        )
+        self.psi = Gauge(
+            "pmm_drift_psi",
+            "PSI of each feature in the last /drift batch.",
+            ["feature"],
+            registry=self.registry,
+        )
+        Info("pmm_model", "The served model.", registry=self.registry).info(
+            {"name": meta.name, "version": meta.version, "run_id": meta.run_id}
+        )
+
+
+def _request_id(request: Request) -> str:
+    given = request.headers.get(REQUEST_ID, "")
+    if 0 < len(given) <= 64 and set(given) <= _ID_CHARS:
+        return given
+    return uuid.uuid4().hex
+
+
 def create_app(
     served: Bundle,
     api_key: str | None = None,
@@ -161,7 +225,8 @@ def create_app(
 
     Args:
         served: The loaded model and its metadata.
-        api_key: If set, ``/predict``, ``/drift`` and ``/metadata`` need it in ``X-API-Key``.
+        api_key: If set, ``/predict``, ``/drift``, ``/metadata``
+            and ``/metrics`` need it in ``X-API-Key``.
             ``/health`` and ``/ready`` stay open for probes.
         max_body_bytes: Largest accepted request body.
     """
@@ -179,29 +244,44 @@ def create_app(
 
     protected = [Depends(require_key)]
 
+    metrics = _Metrics(meta)
+
     @app.middleware("http")
-    async def access_log(
+    async def observe(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        request_id = request.headers.get(REQUEST_ID_HEADER, "")[:64] or uuid.uuid4().hex
-        started = time.perf_counter()
+        request_id = _request_id(request)
+        start = time.perf_counter()
+        # An unhandled exception becomes a 500 outside this middleware, so it is recorded here.
         status = 500
         try:
             response = await call_next(request)
             status = response.status_code
-            response.headers[REQUEST_ID_HEADER] = request_id
+            response.headers[REQUEST_ID] = request_id
             return response
         finally:
-            log.info(
-                "request",
-                extra={
-                    "request_id": request_id,
-                    "method": request.method,
-                    "path": request.url.path,
-                    "status": status,
-                    "duration_ms": round((time.perf_counter() - started) * 1000, 1),
-                },
+            seconds = time.perf_counter() - start
+            # The route template, not the raw path, so that unknown paths cannot inflate the labels.
+            route = request.scope.get("route")
+            template = getattr(route, "path", "unmatched")
+            metrics.requests.labels(request.method, template, str(status)).inc()
+            metrics.latency.labels(template).observe(seconds)
+            LOG.info(
+                json.dumps(
+                    {
+                        "event": "request",
+                        "request_id": request_id,
+                        "method": request.method,
+                        "route": template,
+                        "status": status,
+                        "duration_ms": round(seconds * 1000, 2),
+                    }
+                )
             )
+
+    @app.get("/metrics", include_in_schema=False, dependencies=protected)
+    def prometheus() -> Response:
+        return Response(generate_latest(metrics.registry), media_type=CONTENT_TYPE_LATEST)
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -225,7 +305,7 @@ def create_app(
         try:
             served.model.predict_proba(probe)
         except Exception:
-            log.exception("readiness probe failed")
+            LOG.exception(json.dumps({"event": "not_ready"}))
             raise HTTPException(status_code=503, detail="Model not ready") from None
         return {"status": "ready"}
 
@@ -242,6 +322,8 @@ def create_app(
     @app.post("/predict", dependencies=protected)
     def predict(body: PredictIn) -> PredictOut:
         probability = served.model.predict_proba(_frame(body.readings))[:, 1]
+        metrics.readings.inc(len(probability))
+        metrics.failures.inc(int((probability >= meta.threshold).sum()))
         return PredictOut(
             model_version=meta.version,
             threshold=meta.threshold,
@@ -257,6 +339,8 @@ def create_app(
     @app.post("/drift", dependencies=protected)
     def check_drift(body: DriftIn) -> DriftOut:
         features = drift.report(meta.reference, _frame(body.readings))
+        for f in features:
+            metrics.psi.labels(f.feature).set(f.psi)
         return DriftOut(
             alert=any(f.level == "alert" for f in features),
             features=[
