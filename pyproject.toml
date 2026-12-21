@@ -21,6 +21,8 @@ dependencies = [
 pmm = "pmm.cli:main"
 
 [dependency-groups]
+# The vulnerability check of CI, locked like everything else.
+audit = ["pip-audit>=2.10"]
 # Only training needs MLflow; the serving image installs without this group.
 train = ["mlflow>=3.1"]
 # Figures of `pmm report` in the shared figure style (brings matplotlib); not needed for serving.
