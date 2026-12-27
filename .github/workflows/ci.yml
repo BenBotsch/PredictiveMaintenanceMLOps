@@ -43,7 +43,9 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv export --frozen --all-groups --no-emit-project --no-hashes -o "$RUNNER_TEMP/requirements.txt"
-      - run: uv run --frozen --only-group audit pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip
+      # CVE-2026-137940 (pillow <= 13.0.0, no fixed release yet) needs ImageMath divide or modulo.
+      # Nothing here calls ImageMath; pillow only draws the report figures. Remove once fixed.
+      - run: uv run --frozen --only-group audit pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-137940
 
   pipeline:
     # The whole path on the real data: download, train, export, report, container, requests.
