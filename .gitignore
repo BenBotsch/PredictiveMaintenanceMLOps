@@ -9,3 +9,7 @@ bundle/
 mlruns/
 mlflow.db
 .coverage
+.tmp/
+
+# Terraform provider downloads; the lock file is versioned.
+.terraform/

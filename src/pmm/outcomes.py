@@ -4,9 +4,9 @@
 failures that actually happened. This module scores labelled readings at the served threshold and
 compares precision and recall with the test metrics stored in the bundle.
 
-A metric counts as below only if even the upper end of its 95 % Wilson interval is under the test
-value, so a few unlucky cases do not raise an alarm. The test value itself is taken as exact,
-because the bundle does not store the counts behind it.
+Both sides are shares of a limited number of cases. A metric counts as below only if it falls
+short of the test value by more than the uncertainty of the two explains, so that a few unlucky
+cases here or a lucky test split do not raise an alarm.
 
 The CSV checks are here for both commands: ``pmm drift`` reads the same readings without labels.
 """
@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from pmm.api import Reading
 from pmm.bundle import Bundle
 from pmm.data import TARGET, DatasetError
-from pmm.model import score
+from pmm.model import confusion, score
 
 # Precision and recall are shares of counted cases, so they get an interval and a verdict.
 COMPARED = ("precision", "recall")
@@ -41,11 +41,19 @@ class Metric:
     value: float | None
     test: float
     interval: tuple[float, float] | None = None
+    test_interval: tuple[float, float] | None = None
 
     @property
     def below(self) -> bool:
-        """Whether the whole interval lies under the test value."""
-        return self.interval is not None and self.interval[1] < self.test
+        """Whether the value is short of the test value by more than chance explains.
+
+        Newcombe's 95 % interval of the difference of two shares, built from their Wilson
+        intervals: below means that even its upper limit is under zero.
+        """
+        if self.value is None or self.interval is None or self.test_interval is None:
+            return False
+        spread = math.hypot(self.interval[1] - self.value, self.test - self.test_interval[0])
+        return self.value - self.test + spread < 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +139,23 @@ def load(path: Path) -> pd.DataFrame:
     return _validate(path, frame).assign(**{TARGET: frame[TARGET].to_numpy().astype(int)})
 
 
+def _shares(counts: dict[str, int]) -> dict[str, tuple[int, int]]:
+    """Hits and cases: precision is a share of the flagged readings, recall of the failures."""
+    hits = counts["true_positive"]
+    return {
+        "precision": (hits, hits + counts["false_positive"]),
+        "recall": (hits, hits + counts["false_negative"]),
+    }
+
+
+def _share_metric(name: str, here: tuple[int, int], tested: tuple[int, int], test: float) -> Metric:
+    hits, total = here
+    test_interval = wilson(*tested) if tested[1] else None
+    if not total:
+        return Metric(name, None, test, test_interval=test_interval)
+    return Metric(name, hits / total, test, wilson(hits, total), test_interval)
+
+
 def compare(served: Bundle, frame: pd.DataFrame) -> Comparison:
     """Score labelled readings at the served threshold and compare them with the test metrics."""
     threshold = served.metadata.threshold
@@ -138,28 +163,20 @@ def compare(served: Bundle, frame: pd.DataFrame) -> Comparison:
     probability = np.asarray(served.model.predict_proba(inputs))[:, 1]
     flagged = probability >= threshold
     actual = frame[TARGET].to_numpy() == 1
-    hits = int((flagged & actual).sum())
+    counts = confusion(actual, flagged)
     test = served.metadata.test_metrics
 
-    # Precision is a share of the flagged readings, recall a share of the failures.
-    totals = {"precision": int(flagged.sum()), "recall": int(actual.sum())}
-    metrics = [
-        Metric(name, hits / total, test[name], wilson(hits, total))
-        if (total := totals[name])
-        else Metric(name, None, test[name])
-        for name in COMPARED
-    ]
+    here, tested = _shares(counts), _shares(served.metadata.test_counts)
+    metrics = [_share_metric(name, here[name], tested[name], test[name]) for name in COMPARED]
     both = actual.any() and not actual.all()
     overall = score(actual, probability, threshold).to_dict() if both else {}
     metrics += [Metric(name, overall.get(name), test[name]) for name in OVERALL]
 
-    return Comparison(
-        true_positive=hits,
-        false_positive=int((flagged & ~actual).sum()),
-        false_negative=int((~flagged & actual).sum()),
-        true_negative=int((~flagged & ~actual).sum()),
-        metrics=metrics,
-    )
+    return Comparison(**counts, metrics=metrics)
+
+
+def _bounds(interval: tuple[float, float] | None) -> str:
+    return "" if interval is None else f"{interval[0]:.3f}-{interval[1]:.3f}"
 
 
 def table(comparison: Comparison) -> str:
@@ -169,12 +186,15 @@ def table(comparison: Comparison) -> str:
         f"failures found {c.true_positive}, missed {c.false_negative}, "
         f"false alarms {c.false_positive}, correctly passed {c.true_negative}",
         "",
-        f"{'metric':<10} {'here':>6}  {'95 % interval':<13}  {'test':>6}",
+        f"{'metric':<10} {'here':>6}  {'95 % interval':<13}  {'test':>6}  95 % interval",
     ]
     for m in c.metrics:
         # Four digits as in the bundle; fewer would round its value and ours differently.
         value = "n/a" if m.value is None else f"{m.value:.4f}"
-        interval = "" if m.interval is None else f"{m.interval[0]:.3f}-{m.interval[1]:.3f}"
         verdict = "  below" if m.below else ""
-        lines.append(f"{m.name:<10} {value:>6}  {interval:<13}  {m.test:>6.4f}{verdict}")
+        row = (
+            f"{m.name:<10} {value:>6}  {_bounds(m.interval):<13}  "
+            f"{m.test:>6.4f}  {_bounds(m.test_interval):<13}{verdict}"
+        )
+        lines.append(row.rstrip())
     return "\n".join(lines)

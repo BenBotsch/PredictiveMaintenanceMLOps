@@ -21,7 +21,7 @@ from pmm import drift
 from pmm.api import create_app
 from pmm.bundle import Bundle
 from pmm.data import MODES, NUMERIC, TARGET, Splits, split
-from pmm.model import CANDIDATES, build, candidate_name, score
+from pmm.model import CANDIDATES, build, candidate_name, confusion, score
 
 METRICS = ("pr_auc", "roc_auc", "precision", "recall", "f1")
 RESAMPLES = 1000
@@ -290,12 +290,7 @@ def evaluate(
         candidates=candidate_curves(splits, seed),
         prevalence=round(float(val[TARGET].mean()), 4),
         sweep=threshold_sweep(val[TARGET], _probability(served.model, val)),
-        confusion={
-            "true_negative": int((~actual & ~flagged).sum()),
-            "false_positive": int((~actual & flagged).sum()),
-            "false_negative": int((actual & ~flagged).sum()),
-            "true_positive": int((actual & flagged).sum()),
-        },
+        confusion=confusion(actual, flagged),
         intervals=bootstrap(test[TARGET], probability, threshold, resamples, seed),
         modes=mode_recall(test, flagged),
         importance=importance(served, test, seed=seed),

@@ -41,7 +41,7 @@ def bundle_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     with pytest.MonkeyPatch.context() as patch:
         patch.chdir(root)
         train.run(parts, tracking, log=lambda _: None)
-        return train.export(tracking, parts.train, root / "bundle").resolve()
+        return train.export(tracking, parts, root / "bundle").resolve()
 
 
 @pytest.fixture(scope="session")

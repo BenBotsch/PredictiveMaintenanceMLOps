@@ -90,6 +90,16 @@ class Scores:
         return {k: round(v, 4) for k, v in asdict(self).items()}
 
 
+def confusion(actual: npt.NDArray[np.bool_], flagged: npt.NDArray[np.bool_]) -> dict[str, int]:
+    """The number of readings in each cell of the confusion matrix."""
+    return {
+        "true_negative": int((~actual & ~flagged).sum()),
+        "false_positive": int((~actual & flagged).sum()),
+        "false_negative": int((actual & ~flagged).sum()),
+        "true_positive": int((actual & flagged).sum()),
+    }
+
+
 def best_threshold(truth: npt.ArrayLike, probability: npt.NDArray[np.float64]) -> float:
     """The threshold with the highest F1, chosen on validation data only."""
     precision, recall, thresholds = precision_recall_curve(truth, probability)

@@ -1,4 +1,8 @@
-# Predictive maintenance MLOps
+<div align="center">
+
+# Predictive Maintenance MLOps
+
+**From a pinned dataset to a monitored API: the whole lifecycle of a small model.**
 
 [![CI](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/actions/workflows/ci.yml)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
@@ -6,12 +10,15 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 ![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
 
-The case study with context and results is on [my portfolio](https://portfolio.bennybotsch.workers.dev/en/projects/predictive-maintenance-mlops/).
+[Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
+[Drift](#drift) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
   <img alt="Test PR-AUC 0.88 (95% interval 0.80 to 0.95), 37 of 51 failures found with 2 false alarms on 1,500 unseen operations, drift alert at PSI 0.59 for a torque sensor shifted by 8 Nm." src="docs/figures/card.png">
 </picture>
+
+</div>
 
 Predicts machine failures in milling operations on the AI4I 2020 dataset and carries the model
 through the whole lifecycle: a pinned dataset, tracked training runs, a model registry with a
@@ -19,6 +26,10 @@ promotion rule, an exported serving bundle, an HTTP API with Prometheus metrics 
 in a container, a drift check on incoming readings, a comparison with labelled outcomes and a
 reproducible report with every figure and table below. The model is deliberately simple; the point
 is the path around it.
+
+The case study with context and results is on [my portfolio](https://portfolio.bennybotsch.workers.dev/en/projects/predictive-maintenance-mlops/).
+To build the same path around your own data, start from
+[MLOpsTemplate](https://github.com/BenBotsch/MLOpsTemplate).
 
 ```text
 pmm download   UCI archive, checked against a pinned SHA-256
@@ -53,6 +64,42 @@ flowchart LR
     F --> H["/predict /drift /metrics"]
     G --> I[results/ and docs/figures/]
 ```
+
+## Quick start
+
+Needs [uv](https://docs.astral.sh/uv/) and, for the container, Docker.
+
+```sh
+uv sync
+uv run pmm download
+uv run pmm train          # MLflow tracking and registry in mlflow.db
+uv run pmm export         # writes bundle/
+uv run pmm report         # writes results/ and docs/figures/
+uv run pmm serve          # http://127.0.0.1:8000/docs
+uv run pytest --cov       # runs on invented data, no download needed
+```
+
+Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
+`pmm train` registers a new version and keeps the champion unless the new one is at least as good.
+`pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
+`pmm evaluate <csv>` check later readings against the exported bundle.
+
+```sh
+docker build -t pmm .
+docker run --rm -p 8000:8000 pmm
+curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
+  -d '{"readings": [{"type": "L", "air_temp_k": 302.0, "process_temp_k": 310.5,
+       "rotational_speed_rpm": 1300, "torque_nm": 68.0, "tool_wear_min": 220}]}'
+curl -s http://127.0.0.1:8000/metrics | grep pmm_
+```
+
+```json
+{"model_version": "1", "threshold": 0.781,
+ "predictions": [{"failure_probability": 0.999906, "failure": true}]}
+```
+
+For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
+`figkit check` on every commit.
 
 ## Results
 
@@ -232,24 +279,28 @@ The check only sees the inputs. Whether the model still predicts well needs labe
 the columns that `pmm drift` reads plus `failure` with 0 or 1; further columns are ignored, and a
 reading that the API would reject stops the run. The command counts hits, misses and false alarms
 at the served threshold and puts precision, recall, F1, PR-AUC and ROC-AUC next to the test
-metrics in the bundle. The test split with every torque reading raised by 8 Nm gives:
+metrics in the bundle, precision and recall with a 95 % Wilson interval on both sides. The test split with every torque reading raised by 8 Nm gives:
 
 ```text
 1500 readings, model version 1, threshold 0.781
 failures found 40, missed 11, false alarms 107, correctly passed 1342
 
-metric       here  95 % interval    test
-precision  0.2721  0.207-0.349    0.9487  below
-recall     0.7843  0.654-0.875    0.7255
+metric       here  95 % interval    test  95 % interval
+precision  0.2721  0.207-0.349    0.9487  0.831-0.986    below
+recall     0.7843  0.654-0.875    0.7255  0.591-0.829
 f1         0.4040                 0.8222
 pr_auc     0.5188                 0.8821
 roc_auc    0.9323                 0.9730
 ```
 
-Precision or recall is `below` when even the upper end of its 95 % Wilson interval is under the
-test value. The exit status is then 3, so a scheduled job can react; an unusable file gives 1.
-Exit status 0 means only that nothing was shown to be worse. With few failures the intervals are
-wide, and a metric with nothing to count is `n/a`.
+Precision or recall is `below` when it falls short of the test value by more than the uncertainty
+of both explains: the upper limit of the 95 % interval of their difference is under zero
+(Newcombe's method, built from the two Wilson intervals). The exit status is then 3, so a
+scheduled job can react; an unusable file gives 1. Exit status 0 means only that nothing was shown
+to be worse. With few failures the intervals are wide, and a metric with nothing to count is `n/a`.
+
+The 51 failures of the test split limit what this check can show. However many new readings there
+are, recall counts as below only under about 0.59, against 0.73 on the test split.
 
 Read the result with these limits:
 
@@ -258,7 +309,6 @@ Read the result with these limits:
 - A flag that leads to maintenance can prevent the failure, which then counts as a false alarm.
 - The interval treats readings as independent. Several readings of the same breakdown are not, so
   it is narrower than it should be.
-- The test value is taken as exact, although it has an interval of its own (see above).
 
 Collecting the labels and scheduling the run are up to the system around the model.
 
@@ -295,42 +345,6 @@ Measured in-process with `TestClient` on the development machine (50 repeats):
 Scoring 1,000 readings takes only about twice as long as scoring one, so the fixed cost per
 request dominates; clients should send batches.
 
-## Run it
-
-Needs [uv](https://docs.astral.sh/uv/) and, for the container, Docker.
-
-```sh
-uv sync
-uv run pmm download
-uv run pmm train          # MLflow tracking and registry in mlflow.db
-uv run pmm export         # writes bundle/
-uv run pmm report         # writes results/ and docs/figures/
-uv run pmm serve          # http://127.0.0.1:8000/docs
-uv run pytest --cov       # runs on invented data, no download needed
-```
-
-Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
-`pmm train` registers a new version and keeps the champion unless the new one is at least as good.
-`pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
-`pmm evaluate <csv>` check later readings against the exported bundle.
-
-```sh
-docker build -t pmm .
-docker run --rm -p 8000:8000 pmm
-curl -s http://127.0.0.1:8000/predict -H 'Content-Type: application/json' \
-  -d '{"readings": [{"type": "L", "air_temp_k": 302.0, "process_temp_k": 310.5,
-       "rotational_speed_rpm": 1300, "torque_nm": 68.0, "tool_wear_min": 220}]}'
-curl -s http://127.0.0.1:8000/metrics | grep pmm_
-```
-
-```json
-{"model_version": "1", "threshold": 0.781,
- "predictions": [{"failure_probability": 0.999906, "failure": true}]}
-```
-
-For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
-`figkit check` on every commit.
-
 ## Operating the API
 
 - `PMM_API_KEY`: if set, `/predict`, `/drift`, `/metadata` and `/metrics` need the key in the
@@ -344,11 +358,47 @@ For local checks before a commit: `uv run pre-commit install` runs Ruff, the for
 docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
 ```
 
+## Kubernetes
+
+`deploy/` installs the API on Kubernetes. Nothing here changes the serving image.
+
+- `deploy/helm/pmm/` is a Helm chart: two API replicas, probes on `/health` and `/ready`, a
+  non-root user with a read-only root file system, and the API key from an existing Secret
+  (`--set apiKeySecret=<name>`, key `api-key`).
+- With `prometheus.enabled` (the default) the chart also runs a Prometheus of a pinned version. It
+  finds every API pod through a headless service, because each pod counts only its own requests.
+  Alerts fire when fewer pods are up than the chart asks for, when more than 5 % of requests end in a 5xx, and when a feature's
+  `pmm_drift_psi` passes the alert level of `pmm drift`.
+  The gauge is set only when a pod answers `/drift` and stays until that pod restarts, so this
+  alert can outlast the drift it reports. Prometheus keeps its data in the pod, so
+  a restart loses it.
+- `deploy/terraform/` creates the namespace and the Helm release in a cluster that already exists.
+  `kube_context` has no default, so nothing is installed into the wrong cluster by accident.
+- `deploy/offline/pack.sh <dir>` writes the images, the chart, an installer and checksums into one
+  directory. `install.sh <kind cluster>` in that directory checks the sums and installs without
+  network access.
+
+```bash
+uv run pmm export && docker build -t pmm:0.3.0 .
+kind create cluster --name pmm && kind load docker-image pmm:0.3.0 --name pmm
+helm install pmm deploy/helm/pmm --wait
+kubectl port-forward svc/pmm-api 8000:8000
+```
+
+CI installs the chart into a kind cluster, sends a request and waits until Prometheus reports a
+scraped target of each of the two pods as up.
+
 ## Design decisions
 
 - **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
   The image installs only the main dependencies and reads the bundle: model, threshold, test
-  metrics and drift reference.
+  metrics with the counts behind them, library versions and drift reference.
+- **Library versions travel with the model.** The bundle records the scikit-learn that fitted the
+  model and the numpy and skops that wrote the file. Loading it with other versions logs a
+  `library_mismatch` warning. A bundle from before these fields is rejected; `pmm export`
+  writes a new one.
+- **A bundle is whole or rejected.** Each file is written next to its target and then renamed, and
+  the metadata holds the SHA-256 of the model file. Loading refuses a model that does not match.
 - **skops instead of pickle.** Loading a bundle runs no code beyond an explicit list of trusted
   types (the feature function and the boosting trees).
 - **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
@@ -370,6 +420,7 @@ tests/         unit tests and an end-to-end test on invented data
 results/       training run, report summary and Markdown tables
 docs/          model card, figures for the README and the web (see docs/figures/README.md)
 Dockerfile     serving image, non-root
+deploy/        Helm chart with Prometheus, Terraform, offline bundle
 .github/       CI: lint, types, tests with coverage; then the full pipeline on the real data up
                to the report, drift and evaluate on the test split and requests against the
                running container; Dependabot
