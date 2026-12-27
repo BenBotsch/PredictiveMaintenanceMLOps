@@ -431,6 +431,41 @@ kubectl port-forward svc/pmm-api 8000:8000
 CI installs the chart into a kind cluster, sends a request and waits until Prometheus reports a
 scraped target of each of the two pods as up.
 
+## AWS
+
+`deploy/aws/` describes the API as one Fargate service: an ECR repository, the service with a
+health check on `/ready`, CloudWatch logs, an alarm on 5xx answers and one on the p95 latency of
+`/predict`, and a monthly budget warning. The API key comes from an SSM parameter that you create
+yourself, so it is not in the Terraform state.
+
+```mermaid
+flowchart LR
+    image([Image]) --> ecr[(ECR)]
+    ecr --> task[Fargate task, API]
+    key[(SSM parameter)] --> task
+    client([Client in allowed_cidr]) -->|HTTP 8000| task
+    task --> logs[(CloudWatch logs)]
+    logs --> alarms{{5xx and p95 alarms}}
+    alarms --> mail([E-mail])
+```
+
+**State: validated, not applied.** `terraform validate` passes, but it has not created anything in an
+AWS account yet. There is no load balancer and no TLS, so this is for trying the service, not for
+production. A running task and its public address cost money; check the current prices first.
+
+```bash
+aws ssm put-parameter --name /pmm/api-key --type SecureString --value <key>
+cd deploy/aws && terraform init
+export TF_VAR_api_key_parameter_arn=<arn> TF_VAR_allowed_cidr=<your address>/32
+export TF_VAR_alert_email=<mail address>
+terraform apply -target=aws_ecr_repository.api          # the registry first
+repo=$(terraform output -raw repository_url)
+aws ecr get-login-password | docker login -u AWS --password-stdin "${repo%/*}"
+docker tag pmm:0.3.0 "$repo:0.3.0" && docker push "$repo:0.3.0"
+terraform apply
+terraform destroy                                       # when done
+```
+
 ## Design decisions
 
 - **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.

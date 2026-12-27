@@ -116,6 +116,9 @@ jobs:
           terraform -chdir=deploy/terraform fmt -check
           terraform -chdir=deploy/terraform init -backend=false
           terraform -chdir=deploy/terraform validate
+          terraform -chdir=deploy/aws fmt -check
+          terraform -chdir=deploy/aws init -backend=false
+          terraform -chdir=deploy/aws validate
       - name: Install into a kind cluster
         run: |
           docker rm -f pmm
