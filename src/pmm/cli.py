@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -125,14 +126,23 @@ def _loadtest(args: argparse.Namespace) -> None:
     def client() -> httpx.Client:
         return httpx.Client(base_url=args.url, headers=headers, timeout=30)
 
-    levels = []
+    if min(args.concurrency) < 1:
+        raise SystemExit("--concurrency needs positive numbers")
+    hint = f"is the API running at {args.url}, and is PMM_API_KEY right?"
     try:
         # Warm up, so that the first level does not pay for imports and connections.
         loadtest.run_level(client, 1, min(args.duration, 3.0))
-        for concurrency in args.concurrency:
-            levels.append(loadtest.run_level(client, concurrency, args.duration))
     except ValueError as error:
-        raise SystemExit(f"{error}; is the API running at {args.url}?") from error
+        raise SystemExit(f"{error}; {hint}") from error
+    levels = []
+    for concurrency in args.concurrency:
+        try:
+            levels.append(loadtest.run_level(client, concurrency, args.duration))
+        except ValueError as error:
+            # An overloaded level must not discard the levels that were measured.
+            print(f"{error}; level left out", file=sys.stderr)
+    if not levels:
+        raise SystemExit(f"no level could be measured; {hint}")
     print(loadtest.table(levels))
     for path in loadtest.write(levels, args.duration, args.note, RESULTS):
         print(path)

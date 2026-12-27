@@ -62,33 +62,40 @@ def summarize(concurrency: int, seconds: Sequence[float], errors: int, elapsed: 
 
 
 def run_level(client_of: Callable[[], httpx.Client], concurrency: int, duration: float) -> Level:
-    """Send requests from ``concurrency`` clients for ``duration`` seconds."""
+    """Send requests from ``concurrency`` clients for ``duration`` seconds.
+
+    The clients are built before the clock starts, so their setup is not part of the result.
+    """
     seconds: list[float] = []
     errors = 0
     lock = threading.Lock()
     body = {"readings": [READING]}
-    started = time.perf_counter()
-    deadline = started + duration
 
-    def loop(_: int) -> None:
+    def loop(client: httpx.Client, deadline: float) -> None:
         nonlocal errors
-        with client_of() as client:
-            while time.perf_counter() < deadline:
-                sent = time.perf_counter()
-                try:
-                    ok = client.post("/predict", json=body).status_code == 200
-                except httpx.HTTPError:
-                    ok = False
-                taken = time.perf_counter() - sent
-                with lock:
-                    if ok:
-                        seconds.append(taken)
-                    else:
-                        errors += 1
+        while time.perf_counter() < deadline:
+            sent = time.perf_counter()
+            try:
+                ok = client.post("/predict", json=body).status_code == 200
+            except httpx.HTTPError:
+                ok = False
+            taken = time.perf_counter() - sent
+            with lock:
+                if ok:
+                    seconds.append(taken)
+                else:
+                    errors += 1
 
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        list(pool.map(loop, range(concurrency)))
-    return summarize(concurrency, seconds, errors, time.perf_counter() - started)
+    clients = [client_of() for _ in range(concurrency)]
+    try:
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            started = time.perf_counter()
+            list(pool.map(loop, clients, [started + duration] * concurrency))
+        elapsed = time.perf_counter() - started
+    finally:
+        for client in clients:
+            client.close()
+    return summarize(concurrency, seconds, errors, elapsed)
 
 
 def table(levels: Sequence[Level]) -> str:

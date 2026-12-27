@@ -303,6 +303,8 @@ stopped.
 No alert is sent anywhere: there is no Alertmanager, the alerts show in Prometheus and on the
 dashboard. The Helm chart ships the same rules and puts the dashboard into a ConfigMap for a Grafana
 that already runs in the cluster.
+Its panels need a data source with the UID `prometheus` that scrapes the API as `job="pmm"`, as the
+chart's own Prometheus does; with another setup, adjust those two or the panels stay empty.
 
 ### Load test
 

@@ -56,10 +56,17 @@ def test_local_alerts_match_the_chart() -> None:
     names = r"- alert: (\w+)"
 
     assert re.findall(names, local) == re.findall(names, chart)
-    for key in ("errorRatio", "driftPsi", "latencySeconds"):
+    # One block per alert: two alerts may share a limit, so each is checked on its own.
+    blocks = dict(re.findall(r"- alert: (\w+)\n(.*?)(?=- alert: |\Z)", local, re.DOTALL))
+    limits = {
+        "PmmErrorRatio": "errorRatio",
+        "PmmLatency": "latencySeconds",
+        "PmmInputDrift": "driftPsi",
+    }
+    for alert, key in limits.items():
         limit = re.search(rf"^  {key}: ([0-9.]+)$", values, re.MULTILINE)
         assert limit is not None
-        assert f"> {limit[1]}\n" in local, key
+        assert re.search(rf"> {re.escape(limit[1])}\n", blocks[alert]), alert
 
 
 def test_dashboard_queries_only_metrics_the_api_exports() -> None:
