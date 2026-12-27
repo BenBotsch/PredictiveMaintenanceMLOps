@@ -1,0 +1,29 @@
+# The API with Prometheus and Grafana on one machine, to watch the service and to try the alerts.
+# Run `uv run pmm export` first, then: docker compose -f deploy/monitoring/compose.yaml up --build
+# If port 8000 is taken, set PMM_PORT. All ports are bound to localhost. Grafana opens without a login, which only suits this setup.
+name: pmm
+services:
+  api:
+    build: ../..
+    image: pmm
+    ports: ["127.0.0.1:${PMM_PORT:-8000}:8000"]
+    cpus: 1
+    mem_limit: 512m
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./rules.yml:/etc/prometheus/rules.yml:ro
+  grafana:
+    image: grafana/grafana:13.4.1
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/pmm.json
+    volumes:
+      - ./grafana/datasource.yml:/etc/grafana/provisioning/datasources/pmm.yml:ro
+      - ./grafana/dashboards.yml:/etc/grafana/provisioning/dashboards/pmm.yml:ro
+      - ../helm/pmm/dashboards:/var/lib/grafana/dashboards:ro

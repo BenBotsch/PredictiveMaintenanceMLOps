@@ -17,6 +17,9 @@ resources:
   limits:
     memory: 512Mi
 
+# Ships the dashboard as a ConfigMap for a Grafana that is already in the cluster.
+grafanaDashboard: true
+
 prometheus:
   enabled: true
   image: prom/prometheus:v3.17.0
@@ -24,3 +27,5 @@ prometheus:
   errorRatio: 0.05
   # The alert level of pmm.drift; a test compares the two.
   driftPsi: 0.25
+  # 95th percentile of /predict over five minutes that raises an alert.
+  latencySeconds: 0.25

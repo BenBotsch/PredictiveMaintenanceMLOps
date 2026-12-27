@@ -43,3 +43,40 @@ def test_chart_runs_as_the_user_of_the_image() -> None:
 
     assert uid is not None
     assert f"runAsUser: {uid.group(1)}" in api
+
+
+MONITORING = ROOT / "deploy" / "monitoring"
+
+
+def test_local_alerts_match_the_chart() -> None:
+    """The compose stack shows the same alerts with the same limits as the cluster."""
+    values = (CHART / "values.yaml").read_text()
+    chart = (CHART / "templates" / "prometheus.yaml").read_text()
+    local = (MONITORING / "rules.yml").read_text()
+    names = r"- alert: (\w+)"
+
+    assert re.findall(names, local) == re.findall(names, chart)
+    for key in ("errorRatio", "driftPsi", "latencySeconds"):
+        limit = re.search(rf"^  {key}: ([0-9.]+)$", values, re.MULTILINE)
+        assert limit is not None
+        assert f"> {limit[1]}\n" in local, key
+
+
+def test_dashboard_queries_only_metrics_the_api_exports() -> None:
+    """A renamed metric would leave a panel silently empty."""
+    dashboard = (CHART / "dashboards" / "pmm.json").read_text()
+    api = (ROOT / "src" / "pmm" / "api.py").read_text()
+    used = set(re.findall(r"pmm_[a-z_]+", dashboard))
+
+    assert used
+    for metric in used:
+        base = re.sub(r"_(total|bucket)$", "", metric)
+        assert f'"{base}"' in api, metric
+
+
+def test_local_stack_uses_the_prometheus_of_the_chart() -> None:
+    values = (CHART / "values.yaml").read_text()
+    image = re.search(r"^  image: (prom/prometheus:\S+)$", values, re.MULTILINE)
+
+    assert image is not None
+    assert image[1] in (MONITORING / "compose.yaml").read_text()

@@ -34,6 +34,12 @@ data:
               sum(rate(pmm_requests_total{status=~"5.."}[5m]))
               / sum(rate(pmm_requests_total[5m])) > {{ .Values.prometheus.errorRatio }}
             for: 5m
+          - alert: PmmLatency
+            expr: >-
+              histogram_quantile(0.95, sum by (le)
+              (rate(pmm_request_duration_seconds_bucket{route="/predict"}[5m])))
+              > {{ .Values.prometheus.latencySeconds }}
+            for: 5m
           - alert: PmmInputDrift
             # The gauge keeps the value of the last /drift call on each pod until it restarts.
             expr: max by (feature) (pmm_drift_psi) > {{ .Values.prometheus.driftPsi }}
@@ -117,4 +123,17 @@ spec:
     - name: http
       port: 9090
       targetPort: http
+{{- end }}
+{{- if .Values.grafanaDashboard }}
+---
+# Picked up by the dashboard sidecar of the usual Grafana charts, which watches this label.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  pmm.json: |-
+    {{- .Files.Get "dashboards/pmm.json" | nindent 4 }}
 {{- end }}

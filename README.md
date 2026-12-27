@@ -11,7 +11,7 @@
 ![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
 
 [Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
-[Drift](#drift) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
+[Drift](#drift) · [Monitoring](#monitoring-and-load) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
@@ -39,6 +39,7 @@ pmm export     champion + threshold + drift reference -> bundle/ (skops, no pick
 pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
 pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
 pmm evaluate   precision and recall on labelled readings against the test metrics
+pmm loadtest   requests per second and latency percentiles of a running API
 docker build   serving image without MLflow, matplotlib and training data
 ```
 
@@ -272,6 +273,46 @@ alert for them, although all their values lie inside the training range. Such in
 windows or a range check instead.
 
 The check only sees the inputs. Whether the model still predicts well needs labels.
+
+## Monitoring and load
+
+One command starts the API (limited to one CPU) with Prometheus and Grafana. The dashboard shows
+request rate, latency percentiles, the share of 5xx answers, drift per input, predicted failures
+and the firing alerts.
+
+```sh
+uv run pmm export
+docker compose -f deploy/monitoring/compose.yaml up --build   # set PMM_PORT if 8000 is taken
+```
+
+Grafana is at <http://127.0.0.1:3000>, Prometheus at <http://127.0.0.1:9090>.
+
+![Grafana dashboard with request rate, latency percentiles, 5xx share, drift per input, scored readings and three alerts that fired one after the other](docs/screenshots/grafana.png)
+
+The screenshot is from a local run in which three alerts were provoked one after the other: latency
+during a load test, input drift after torque readings were raised by 8 Nm, and the API being
+stopped.
+
+| Alert | Fires when | In the cluster after | Locally after |
+| --- | --- | --- | --- |
+| `PmmDown` | fewer instances up than wanted | 2 min | 30 s |
+| `PmmErrorRatio` | more than 5 % of answers are 5xx over 5 min | 5 min | 5 min |
+| `PmmLatency` | p95 of `/predict` over 5 min is above 250 ms | 5 min | 5 min |
+| `PmmInputDrift` | PSI of an input is above 0.25 | at once | at once |
+
+No alert is sent anywhere: there is no Alertmanager, the alerts show in Prometheus and on the
+dashboard. The Helm chart ships the same rules and puts the dashboard into a ConfigMap for a Grafana
+that already runs in the cluster.
+
+### Load test
+
+```sh
+uv run pmm loadtest --url http://127.0.0.1:8000 --note "how the server was set up"
+```
+
+Each level is a closed loop with 1, 4, 16 and 64 clients. The command writes requests per second and
+p50, p95 and p99 as seen by the client to `results/loadtest.json` and `.md`, and draws
+`docs/figures/loadtest.svg`. No numbers are published here yet: they need an otherwise idle machine.
 
 ## Performance on labelled data
 
