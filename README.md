@@ -10,8 +10,8 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 ![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
 
-[Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
-[Drift](#drift) · [Monitoring](#monitoring-and-load) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
+[Use cases](#use-cases) · [Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
+[Drift](#drift) · [Monitoring](#monitoring-and-load) · [AWS](#aws) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
@@ -42,6 +42,18 @@ pmm evaluate   precision and recall on labelled readings against the test metric
 pmm loadtest   requests per second and latency percentiles of a running API
 docker build   serving image without MLflow, matplotlib and training data
 ```
+
+## Use cases
+
+| Question | Answered by |
+| --- | --- |
+| Will this milling operation fail? | `POST /predict` with one or many readings |
+| Do the incoming readings still look like the training data? | `POST /drift`, `pmm drift`, alert `PmmInputDrift` |
+| Is the model still as good, once outcomes are known? | `pmm evaluate` |
+| Is the service up, fast and free of errors? | Prometheus, Grafana, alerts, `pmm loadtest` |
+| How do I run it elsewhere? | Docker, Helm, Terraform, an offline package |
+
+The data is synthetic, so this shows the path to production and not a model for a real machine.
 
 ## Architecture
 
@@ -314,7 +326,24 @@ uv run pmm loadtest --url http://127.0.0.1:8000 --note "how the server was set u
 
 Each level is a closed loop with 1, 4, 16 and 64 clients. The command writes requests per second and
 p50, p95 and p99 as seen by the client to `results/loadtest.json` and `.md`, and draws
-`docs/figures/loadtest.svg`. No numbers are published here yet: they need an otherwise idle machine.
+`docs/figures/loadtest.svg`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/loadtest-dark.svg">
+  <img src="docs/figures/loadtest.svg" alt="Throughput stays near 90 requests per second from 4 to 64 clients while the p95 latency grows from 58 to 807 milliseconds.">
+</picture>
+
+| Concurrent clients | Requests/s | p50 ms | p95 ms | p99 ms | Errors |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 122.5 | 7.8 | 10.3 | 14.6 | 0 |
+| 4 | 93.0 | 42.2 | 58.2 | 70.9 | 0 |
+| 16 | 94.9 | 169.0 | 207.7 | 240.1 | 0 |
+| 64 | 90.9 | 705.0 | 807.2 | 857.1 | 0 |
+
+Measured on a developer machine with the API container limited to one CPU and 512 MB, one reading
+per request and the client on the same machine, 30 s per level. One CPU serves about 90 requests per
+second; more clients only wait in the queue, so p95 passes the 250 ms of the latency alert somewhere
+between 16 and 64 clients. These numbers describe this setup, not a cluster.
 
 ## Performance on labelled data
 
