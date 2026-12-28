@@ -1,0 +1,46 @@
+{
+  "conditions": {
+    "note": "container limited to 1 CPU and 512 MB (deploy/monitoring), one reading per request, client on the same machine (12 logical CPUs, Docker Desktop on Windows)",
+    "seconds_per_level": 30.0,
+    "client_cpus": 12,
+    "client_platform": "Windows"
+  },
+  "levels": [
+    {
+      "concurrency": 1,
+      "requests": 3675,
+      "errors": 0,
+      "requests_per_second": 122.5,
+      "p50_ms": 7.8,
+      "p95_ms": 10.3,
+      "p99_ms": 14.6
+    },
+    {
+      "concurrency": 4,
+      "requests": 2791,
+      "errors": 0,
+      "requests_per_second": 93.0,
+      "p50_ms": 42.2,
+      "p95_ms": 58.2,
+      "p99_ms": 70.9
+    },
+    {
+      "concurrency": 16,
+      "requests": 2847,
+      "errors": 0,
+      "requests_per_second": 94.9,
+      "p50_ms": 169.0,
+      "p95_ms": 207.7,
+      "p99_ms": 240.1
+    },
+    {
+      "concurrency": 64,
+      "requests": 2767,
+      "errors": 0,
+      "requests_per_second": 90.9,
+      "p50_ms": 705.0,
+      "p95_ms": 807.2,
+      "p99_ms": 857.1
+    }
+  ]
+}

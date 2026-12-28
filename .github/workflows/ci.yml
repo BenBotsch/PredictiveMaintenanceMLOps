@@ -102,6 +102,11 @@ jobs:
           curl -sf http://127.0.0.1:8000/metrics | tee metrics.txt
           grep -q 'pmm_readings_scored_total 1.0' metrics.txt
           docker logs pmm 2>&1 | grep -q '"route": "/predict"'
+      - name: Load test smoke run
+        # Short on purpose: it checks that the command works, not how fast the runner is.
+        run: uv run pmm loadtest --concurrency 1 4 --duration 3 --note "CI smoke run"
+      - name: Validate the compose stack
+        run: docker compose -f deploy/monitoring/compose.yaml config --quiet
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_wrapper: false
@@ -111,6 +116,9 @@ jobs:
           terraform -chdir=deploy/terraform fmt -check
           terraform -chdir=deploy/terraform init -backend=false
           terraform -chdir=deploy/terraform validate
+          terraform -chdir=deploy/aws fmt -check
+          terraform -chdir=deploy/aws init -backend=false
+          terraform -chdir=deploy/aws validate
       - name: Install into a kind cluster
         run: |
           docker rm -f pmm

@@ -30,6 +30,7 @@ from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 from matplotlib.ticker import FixedLocator, FuncFormatter, NullLocator
 
 from pmm.drift import ALERT, WARN
+from pmm.loadtest import Level
 from pmm.outcomes import wilson
 from pmm.report import LABELS, MODE_NAMES, TORQUE_SHIFT_NM, Evaluation
 
@@ -876,3 +877,44 @@ def render(ev: Evaluation, directory: Path) -> list[Path]:
             ]
     written.append(figkit.write_manifest(page, entries))
     return written
+
+
+def loadtest(levels: Sequence[Level], theme: Theme) -> Figure:
+    """Throughput and latency of ``/predict`` over the number of concurrent clients."""
+    figure, (rate, wait) = plt.subplots(1, 2, figsize=(WIDTH, 3.2))
+    figure.subplots_adjust(wspace=0.3)
+    figkit.title(
+        rate,
+        "Throughput and latency of /predict",
+        theme,
+        subtitle="One reading per request, closed loop.",
+    )
+    x = range(len(levels))
+    rate.bar(x, [v.requests_per_second for v in levels], color=theme.series[0], width=0.6)
+    for i, level in enumerate(levels):
+        figkit.value(
+            rate,
+            i,
+            level.requests_per_second,
+            number(level.requests_per_second, ".0f"),
+            theme,
+            ha="center",
+            va="bottom",
+        )
+    for slot, (name, values) in enumerate(
+        (("p50", [v.p50_ms for v in levels]), ("p95", [v.p95_ms for v in levels]))
+    ):
+        wait.plot(x, values, color=theme.series[slot], marker="o", label=name)
+    for axis, label in ((rate, "Requests per second"), (wait, "Latency in ms")):
+        axis.set_xticks(list(x), [str(v.concurrency) for v in levels])
+        axis.set_xlabel("Concurrent clients")
+        axis.set_ylabel(label)
+        figkit.grid(axis, "y")
+    wait.set_ylim(bottom=0)
+    wait.legend(loc="upper left")
+    return figure
+
+
+def render_loadtest(levels: Sequence[Level], directory: Path) -> list[Path]:
+    """Write the load test figure in both themes to ``directory / "figures"``."""
+    return figkit.render(directory / "figures", "loadtest", partial(loadtest, levels), figkit.WEB)

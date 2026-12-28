@@ -1,0 +1,19 @@
+# The same alerts as the Helm chart, for one instance. A test compares the two.
+groups:
+  - name: pmm
+    rules:
+      - alert: PmmDown
+        expr: (sum(up{job="pmm"} == 1) or vector(0)) < 1
+        for: 30s
+      - alert: PmmErrorRatio
+        expr: >-
+          sum(rate(pmm_requests_total{status=~"5.."}[5m]))
+          / sum(rate(pmm_requests_total[5m])) > 0.05
+        for: 5m
+      - alert: PmmLatency
+        expr: >-
+          histogram_quantile(0.95, sum by (le)
+          (rate(pmm_request_duration_seconds_bucket{route="/predict"}[5m]))) > 0.25
+        for: 5m
+      - alert: PmmInputDrift
+        expr: max by (feature) (pmm_drift_psi) > 0.25

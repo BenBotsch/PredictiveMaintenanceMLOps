@@ -10,8 +10,8 @@
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 ![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
 
-[Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
-[Drift](#drift) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
+[Use cases](#use-cases) · [Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
+[Drift](#drift) · [Monitoring](#monitoring-and-load) · [AWS](#aws) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
@@ -39,8 +39,21 @@ pmm export     champion + threshold + drift reference -> bundle/ (skops, no pick
 pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
 pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
 pmm evaluate   precision and recall on labelled readings against the test metrics
+pmm loadtest   requests per second and latency percentiles of a running API
 docker build   serving image without MLflow, matplotlib and training data
 ```
+
+## Use cases
+
+| Question | Answered by |
+| --- | --- |
+| Will this milling operation fail? | `POST /predict` with one or many readings |
+| Do the incoming readings still look like the training data? | `POST /drift`, `pmm drift`, alert `PmmInputDrift` |
+| Is the model still as good, once outcomes are known? | `pmm evaluate` |
+| Is the service up, fast and free of errors? | Prometheus, Grafana, alerts, `pmm loadtest` |
+| How do I run it elsewhere? | Docker, Helm, Terraform, an offline package |
+
+The data is synthetic, so this shows the path to production and not a model for a real machine.
 
 ## Architecture
 
@@ -273,6 +286,65 @@ windows or a range check instead.
 
 The check only sees the inputs. Whether the model still predicts well needs labels.
 
+## Monitoring and load
+
+One command starts the API (limited to one CPU) with Prometheus and Grafana. The dashboard shows
+request rate, latency percentiles, the share of 5xx answers, drift per input, predicted failures
+and the firing alerts.
+
+```sh
+uv run pmm export
+docker compose -f deploy/monitoring/compose.yaml up --build   # set PMM_PORT if 8000 is taken
+```
+
+Grafana is at <http://127.0.0.1:3000>, Prometheus at <http://127.0.0.1:9090>.
+
+![Grafana dashboard with request rate, latency percentiles, 5xx share, drift per input, scored readings and three alerts that fired one after the other](docs/screenshots/grafana.png)
+
+The screenshot is from a local run in which three alerts were provoked one after the other: latency
+during a load test, input drift after torque readings were raised by 8 Nm, and the API being
+stopped.
+
+| Alert | Fires when | In the cluster after | Locally after |
+| --- | --- | --- | --- |
+| `PmmDown` | fewer instances up than wanted | 2 min | 30 s |
+| `PmmErrorRatio` | more than 5 % of answers are 5xx over 5 min | 5 min | 5 min |
+| `PmmLatency` | p95 of `/predict` over 5 min is above 250 ms | 5 min | 5 min |
+| `PmmInputDrift` | PSI of an input is above 0.25 | at once | at once |
+
+No alert is sent anywhere: there is no Alertmanager, the alerts show in Prometheus and on the
+dashboard. The Helm chart ships the same rules and puts the dashboard into a ConfigMap for a Grafana
+that already runs in the cluster.
+Its panels need a data source with the UID `prometheus` that scrapes the API as `job="pmm"`, as the
+chart's own Prometheus does; with another setup, adjust those two or the panels stay empty.
+
+### Load test
+
+```sh
+uv run pmm loadtest --url http://127.0.0.1:8000 --note "how the server was set up"
+```
+
+Each level is a closed loop with 1, 4, 16 and 64 clients. The command writes requests per second and
+p50, p95 and p99 as seen by the client to `results/loadtest.json` and `.md`, and draws
+`docs/figures/loadtest.svg`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/loadtest-dark.svg">
+  <img src="docs/figures/loadtest.svg" alt="Throughput stays near 90 requests per second from 4 to 64 clients while the p95 latency grows from 58 to 807 milliseconds.">
+</picture>
+
+| Concurrent clients | Requests/s | p50 ms | p95 ms | p99 ms | Errors |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 122.5 | 7.8 | 10.3 | 14.6 | 0 |
+| 4 | 93.0 | 42.2 | 58.2 | 70.9 | 0 |
+| 16 | 94.9 | 169.0 | 207.7 | 240.1 | 0 |
+| 64 | 90.9 | 705.0 | 807.2 | 857.1 | 0 |
+
+Measured on a developer machine with the API container limited to one CPU and 512 MB, one reading
+per request and the client on the same machine, 30 s per level. A single client gets 122 requests per
+second; with 4 and more clients the one CPU serves about 90 and the rest waits in the queue, so p95 passes the 250 ms of the latency alert somewhere
+between 16 and 64 clients. These numbers describe this setup, not a cluster.
+
 ## Performance on labelled data
 
 `pmm evaluate <csv>` scores readings for which it is known whether the machine failed. The CSV has
@@ -379,14 +451,64 @@ docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
   network access.
 
 ```bash
-uv run pmm export && docker build -t pmm:0.3.0 .
-kind create cluster --name pmm && kind load docker-image pmm:0.3.0 --name pmm
+uv run pmm export && docker build -t pmm:0.4.0 .
+kind create cluster --name pmm && kind load docker-image pmm:0.4.0 --name pmm
 helm install pmm deploy/helm/pmm --wait
 kubectl port-forward svc/pmm-api 8000:8000
 ```
 
 CI installs the chart into a kind cluster, sends a request and waits until Prometheus reports a
 scraped target of each of the two pods as up.
+
+## AWS
+
+`deploy/aws/` describes the API as one Fargate service: an ECR repository, the service with a
+health check on `/ready`, CloudWatch logs, an alarm on 5xx answers and one on the p95 latency of
+`/predict`, and a monthly budget warning. The API key comes from an SSM parameter that you create
+yourself, so it is not in the Terraform state.
+
+```mermaid
+flowchart LR
+    image([Image]) --> ecr[(ECR)]
+    ecr --> task[Fargate task, API]
+    key[(SSM parameter)] --> task
+    client([Client in allowed_cidr]) -->|HTTP 8000| task
+    task --> logs[(CloudWatch logs)]
+    logs --> alarms{{5xx and p95 alarms}}
+    alarms --> mail([E-mail])
+```
+
+**State: validated, not applied.** `terraform validate` passes, but it has not created anything in an
+AWS account yet. There is no load balancer and no TLS, so this is for trying the service, not for
+production. A running task and its public address cost money; check the current prices first.
+
+```bash
+uv run pmm export && docker build --platform linux/amd64 -t pmm:0.4.0 .
+export AWS_DEFAULT_REGION=eu-central-1                  # the region of the Terraform files
+aws ssm put-parameter --name /pmm/api-key --type SecureString --value <key>
+export TF_VAR_api_key_parameter_arn=$(aws ssm get-parameter --name /pmm/api-key \
+  --query Parameter.ARN --output text)
+export TF_VAR_allowed_cidr=<your address>/32 TF_VAR_alert_email=<mail address>
+cd deploy/aws && terraform init
+terraform apply -target=aws_ecr_repository.api          # the registry first
+repo=$(terraform output -raw repository_url)
+aws ecr get-login-password | docker login -u AWS --password-stdin "${repo%/*}"
+docker tag pmm:0.4.0 "$repo:0.4.0" && docker push "$repo:0.4.0"
+terraform apply
+```
+
+Confirm the subscription mail of SNS, or no alarm reaches you. The public address of the task:
+
+```bash
+task=$(aws ecs list-tasks --cluster pmm --query 'taskArns[0]' --output text)
+eni=$(aws ecs describe-tasks --cluster pmm --tasks "$task" \
+  --query "tasks[0].attachments[0].details[?name=='networkInterfaceId'].value" --output text)
+aws ec2 describe-network-interfaces --network-interface-ids "$eni" \
+  --query 'NetworkInterfaces[0].Association.PublicIp' --output text
+```
+
+When done, run `terraform destroy` and delete the parameter with
+`aws ssm delete-parameter --name /pmm/api-key`.
 
 ## Design decisions
 

@@ -1,9 +1,10 @@
-"""Command line: ``pmm download | train | export | report | serve | drift | evaluate``."""
+"""Command line: ``pmm download|train|export|report|serve|drift|evaluate|loadtest``."""
 
 import argparse
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -52,6 +53,16 @@ def _parser() -> argparse.ArgumentParser:
     )
     evaluate_cmd.add_argument("csv", type=Path, help="readings with a failure column (0 or 1)")
     evaluate_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
+    load_cmd = sub.add_parser(
+        "loadtest",
+        help="throughput and latency of /predict of a running API",
+        description="The API key, if the server needs one, comes from PMM_API_KEY.",
+    )
+    load_cmd.add_argument("--url", default="http://127.0.0.1:8000")
+    load_cmd.add_argument("--concurrency", type=int, nargs="+", default=[1, 4, 16, 64])
+    load_cmd.add_argument("--duration", type=float, default=20.0, help="seconds per level")
+    load_cmd.add_argument("--note", default="", help="server setup, stored with the results")
+    load_cmd.add_argument("--no-figures", action="store_true", help="only tables and JSON")
     return parser
 
 
@@ -101,6 +112,44 @@ def _evaluate(csv: Path, directory: Path) -> None:
     print(outcomes.table(comparison))
     if any(metric.below for metric in comparison.metrics):
         raise SystemExit(EXIT_FINDING)
+
+
+def _loadtest(args: argparse.Namespace) -> None:
+    """Measure a running API; write the table and the figure."""
+    import httpx
+
+    from pmm import loadtest
+
+    key = os.environ.get("PMM_API_KEY")
+    headers = {"X-API-Key": key} if key else {}
+
+    def client() -> httpx.Client:
+        return httpx.Client(base_url=args.url, headers=headers, timeout=30)
+
+    if min(args.concurrency) < 1:
+        raise SystemExit("--concurrency needs positive numbers")
+    hint = f"is the API running at {args.url}, and is PMM_API_KEY right?"
+    try:
+        # Warm up, so that the first level does not pay for imports and connections.
+        loadtest.run_level(client, 1, min(args.duration, 3.0))
+    except ValueError as error:
+        raise SystemExit(f"{error}; {hint}") from error
+    levels = []
+    for concurrency in args.concurrency:
+        try:
+            levels.append(loadtest.run_level(client, concurrency, args.duration))
+        except ValueError as error:
+            # An overloaded level must not discard the levels that were measured.
+            print(f"{error}; level left out", file=sys.stderr)
+    if not levels:
+        raise SystemExit(f"no level could be measured; {hint}")
+    print(loadtest.table(levels))
+    for path in loadtest.write(levels, args.duration, args.note, RESULTS):
+        print(path)
+    if not args.no_figures:
+        from pmm import figures
+
+        figures.render_loadtest(levels, DOCS)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -157,6 +206,8 @@ def main(argv: list[str] | None = None) -> None:
         # The key comes from the environment, never from an argument that shows up in `ps`.
         app = create_app(_load_bundle(args.bundle), api_key=os.environ.get("PMM_API_KEY") or None)
         uvicorn.run(app, host=args.host, port=args.port, access_log=False)
+    elif args.command == "loadtest":
+        _loadtest(args)
     elif args.command == "drift":
         _drift(args.csv, args.bundle)
     elif args.command == "evaluate":
