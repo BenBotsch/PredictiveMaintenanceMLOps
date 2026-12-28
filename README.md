@@ -341,8 +341,8 @@ p50, p95 and p99 as seen by the client to `results/loadtest.json` and `.md`, and
 | 64 | 90.9 | 705.0 | 807.2 | 857.1 | 0 |
 
 Measured on a developer machine with the API container limited to one CPU and 512 MB, one reading
-per request and the client on the same machine, 30 s per level. One CPU serves about 90 requests per
-second; more clients only wait in the queue, so p95 passes the 250 ms of the latency alert somewhere
+per request and the client on the same machine, 30 s per level. A single client gets 122 requests per
+second; with 4 and more clients the one CPU serves about 90 and the rest waits in the queue, so p95 passes the 250 ms of the latency alert somewhere
 between 16 and 64 clients. These numbers describe this setup, not a cluster.
 
 ## Performance on labelled data
@@ -483,17 +483,32 @@ AWS account yet. There is no load balancer and no TLS, so this is for trying the
 production. A running task and its public address cost money; check the current prices first.
 
 ```bash
+uv run pmm export && docker build --platform linux/amd64 -t pmm:0.3.0 .
+export AWS_DEFAULT_REGION=eu-central-1                  # the region of the Terraform files
 aws ssm put-parameter --name /pmm/api-key --type SecureString --value <key>
+export TF_VAR_api_key_parameter_arn=$(aws ssm get-parameter --name /pmm/api-key \
+  --query Parameter.ARN --output text)
+export TF_VAR_allowed_cidr=<your address>/32 TF_VAR_alert_email=<mail address>
 cd deploy/aws && terraform init
-export TF_VAR_api_key_parameter_arn=<arn> TF_VAR_allowed_cidr=<your address>/32
-export TF_VAR_alert_email=<mail address>
 terraform apply -target=aws_ecr_repository.api          # the registry first
 repo=$(terraform output -raw repository_url)
 aws ecr get-login-password | docker login -u AWS --password-stdin "${repo%/*}"
 docker tag pmm:0.3.0 "$repo:0.3.0" && docker push "$repo:0.3.0"
 terraform apply
-terraform destroy                                       # when done
 ```
+
+Confirm the subscription mail of SNS, or no alarm reaches you. The public address of the task:
+
+```bash
+task=$(aws ecs list-tasks --cluster pmm --query 'taskArns[0]' --output text)
+eni=$(aws ecs describe-tasks --cluster pmm --tasks "$task" \
+  --query "tasks[0].attachments[0].details[?name=='networkInterfaceId'].value" --output text)
+aws ec2 describe-network-interfaces --network-interface-ids "$eni" \
+  --query 'NetworkInterfaces[0].Association.PublicIp' --output text
+```
+
+When done, run `terraform destroy` and delete the parameter with
+`aws ssm delete-parameter --name /pmm/api-key`.
 
 ## Design decisions
 

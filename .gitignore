@@ -13,3 +13,7 @@ mlflow.db
 
 # Terraform provider downloads; the lock file is versioned.
 .terraform/
+# State and variable files name the account, the mail address and the allowed network.
+*.tfstate
+*.tfstate.*
+*.tfvars
