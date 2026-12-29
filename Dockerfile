@@ -4,19 +4,22 @@
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # Patch version and digest: a new patch release reaches Dependabot as a version update.
-FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
+FROM python:3.12.16-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS base
+WORKDIR /app
 
+# uv, its cache and the sources stay in this stage; the image gets only the environment.
+FROM base AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_PYTHON_DOWNLOADS=never
-
-WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-default-groups --no-install-project
 COPY src ./src
-RUN uv sync --frozen --no-default-groups
-COPY bundle ./bundle
+RUN uv sync --frozen --no-default-groups --no-editable
 
+FROM base
 RUN useradd --system --uid 10001 app
+COPY --from=build /app/.venv ./.venv
+COPY bundle ./bundle
 USER app
 EXPOSE 8000
 HEALTHCHECK CMD ["/app/.venv/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
