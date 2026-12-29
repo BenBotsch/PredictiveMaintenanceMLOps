@@ -281,6 +281,19 @@ def test_unknown_paths_share_one_metric_label(served: bundle.Bundle) -> None:
     assert "nothing-here" not in text
 
 
+def test_unknown_methods_share_one_metric_label(served: bundle.Bundle) -> None:
+    client = TestClient(create_app(served))
+    client.request("INVENTED1", "/health")
+    client.request("INVENTED2", "/health")
+    client.delete("/health")
+
+    text = client.get("/metrics").text
+
+    assert 'pmm_requests_total{method="other",route="/health",status="405"} 2.0' in text
+    assert 'pmm_requests_total{method="DELETE",route="/health",status="405"} 1.0' in text
+    assert "INVENTED" not in text
+
+
 def test_drift_sets_the_psi_gauge(served: bundle.Bundle) -> None:
     client = TestClient(create_app(served))
     batch = readings(drift.MIN_BATCH, seed=3).drop(columns=[TARGET]).to_dict("records")

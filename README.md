@@ -391,7 +391,7 @@ requests that end in a 500.
 
 | Metric | Type | Meaning |
 | --- | --- | --- |
-| `pmm_requests_total` | counter | requests by method, route template and status |
+| `pmm_requests_total` | counter | requests by method (`other` if not a standard one), route template and status |
 | `pmm_request_duration_seconds` | histogram | latency by route |
 | `pmm_readings_scored_total` | counter | readings scored by `/predict` |
 | `pmm_failures_predicted_total` | counter | readings above the threshold |
