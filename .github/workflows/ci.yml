@@ -137,3 +137,17 @@ jobs:
             sleep 2
           done
           kubectl get pods; exit 1
+      - name: Scan the image
+        # Covers the system packages, which pip-audit does not see, and the Python packages in the
+        # image. Only findings with a fixed version fail. Last, so that a new advisory does not
+        # hide a broken pipeline.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          # The default of the action, 0.70.0, has known vulnerabilities of its own. Dependabot
+          # does not update this value; check it when it updates the action.
+          version: v0.77.0
+          image-ref: pmm:latest
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"

@@ -545,7 +545,7 @@ Dockerfile     serving image, non-root
 deploy/        Helm chart with Prometheus, Terraform, offline bundle
 .github/       CI: lint, types, tests with coverage; then the full pipeline on the real data up
                to the report, drift and evaluate on the test split and requests against the
-               running container; Dependabot
+               running container, and a vulnerability scan of the image; Dependabot
 ```
 
 ## Data and citation
