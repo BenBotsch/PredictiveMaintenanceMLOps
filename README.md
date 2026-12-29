@@ -391,7 +391,7 @@ requests that end in a 500.
 
 | Metric | Type | Meaning |
 | --- | --- | --- |
-| `pmm_requests_total` | counter | requests by method, route template and status |
+| `pmm_requests_total` | counter | requests by method (`other` if not a standard one), route template and status |
 | `pmm_request_duration_seconds` | histogram | latency by route |
 | `pmm_readings_scored_total` | counter | readings scored by `/predict` |
 | `pmm_failures_predicted_total` | counter | readings above the threshold |
@@ -451,8 +451,8 @@ docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
   network access.
 
 ```bash
-uv run pmm export && docker build -t pmm:0.4.0 .
-kind create cluster --name pmm && kind load docker-image pmm:0.4.0 --name pmm
+uv run pmm export && docker build -t pmm:0.4.1 .
+kind create cluster --name pmm && kind load docker-image pmm:0.4.1 --name pmm
 helm install pmm deploy/helm/pmm --wait
 kubectl port-forward svc/pmm-api 8000:8000
 ```
@@ -483,7 +483,7 @@ AWS account yet. There is no load balancer and no TLS, so this is for trying the
 production. A running task and its public address cost money; check the current prices first.
 
 ```bash
-uv run pmm export && docker build --platform linux/amd64 -t pmm:0.4.0 .
+uv run pmm export && docker build --platform linux/amd64 -t pmm:0.4.1 .
 export AWS_DEFAULT_REGION=eu-central-1                  # the region of the Terraform files
 aws ssm put-parameter --name /pmm/api-key --type SecureString --value <key>
 export TF_VAR_api_key_parameter_arn=$(aws ssm get-parameter --name /pmm/api-key \
@@ -493,7 +493,7 @@ cd deploy/aws && terraform init
 terraform apply -target=aws_ecr_repository.api          # the registry first
 repo=$(terraform output -raw repository_url)
 aws ecr get-login-password | docker login -u AWS --password-stdin "${repo%/*}"
-docker tag pmm:0.4.0 "$repo:0.4.0" && docker push "$repo:0.4.0"
+docker tag pmm:0.4.1 "$repo:0.4.1" && docker push "$repo:0.4.1"
 terraform apply
 ```
 

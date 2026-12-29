@@ -171,6 +171,11 @@ REQUEST_ID = "X-Request-ID"
 # anything into the logs.
 _ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
 
+# Clients may send any token as the method, so the metrics name only the standard ones.
+_METHODS = frozenset(
+    {"GET", "HEAD", "POST", "PUT", "DELETE", "CONNECT", "OPTIONS", "TRACE", "PATCH"}
+)
+
 
 class _Metrics:
     """Prometheus metrics of one app, in their own registry so that apps do not share them."""
@@ -264,7 +269,8 @@ def create_app(
             # The route template, not the raw path, so that unknown paths cannot inflate the labels.
             route = request.scope.get("route")
             template = getattr(route, "path", "unmatched")
-            metrics.requests.labels(request.method, template, str(status)).inc()
+            method = request.method if request.method in _METHODS else "other"
+            metrics.requests.labels(method, template, str(status)).inc()
             metrics.latency.labels(template).observe(seconds)
             LOG.info(
                 json.dumps(

@@ -12,7 +12,7 @@ variable "name" {
 variable "image_tag" {
   description = "Tag of the image in the registry. Tags are immutable."
   type        = string
-  default     = "0.4.0"
+  default     = "0.4.1"
 }
 
 variable "api_key_parameter_arn" {
