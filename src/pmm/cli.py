@@ -1,4 +1,4 @@
-"""Command line: ``pmm download|train|export|report|serve|drift|evaluate|loadtest``."""
+"""Command line: ``pmm download|train|export|fetch|report|serve|drift|evaluate|loadtest``."""
 
 import argparse
 import json
@@ -31,6 +31,8 @@ def _parser() -> argparse.ArgumentParser:
     train_cmd.add_argument("--seed", type=int, default=0)
     export_cmd = sub.add_parser("export", help="write the champion as a serving bundle")
     export_cmd.add_argument("--out", type=Path, default=BUNDLE)
+    fetch_cmd = sub.add_parser("fetch", help="download the published bundle, check its SHA-256")
+    fetch_cmd.add_argument("--out", type=Path, default=BUNDLE)
     report_cmd = sub.add_parser("report", help="evaluate the bundle, write tables and figures")
     report_cmd.add_argument("--bundle", type=Path, default=BUNDLE)
     report_cmd.add_argument("--out", type=Path, default=DOCS, help="directory of the figures")
@@ -74,6 +76,20 @@ def _load_bundle(directory: Path) -> "Bundle":
         return bundle.load(directory)
     except bundle.BundleError as error:
         raise SystemExit(str(error)) from error
+
+
+def _download(command: str, directory: Path) -> None:
+    """Download the dataset or the published bundle; a failure ends with its reason."""
+    import httpx
+
+    from pmm import data, release
+    from pmm.bundle import BundleError
+
+    load = data.download if command == "download" else release.fetch
+    try:
+        print(load(directory))
+    except (data.DatasetError, BundleError, httpx.HTTPError) as error:
+        raise SystemExit(f"{command} failed: {error}") from error
 
 
 def _drift(csv: Path, directory: Path) -> None:
@@ -158,9 +174,7 @@ def main(argv: list[str] | None = None) -> None:
 
     # Imports per command, so serving needs neither MLflow nor the training code.
     if args.command == "download":
-        from pmm.data import download
-
-        print(download(args.data))
+        _download(args.command, args.data)
     elif args.command in {"train", "export"}:
         from pmm import train
         from pmm.data import CSV_NAME, load, split
@@ -182,6 +196,8 @@ def main(argv: list[str] | None = None) -> None:
             print(f"test of {outcome.best.name}: {outcome.test.to_dict()}")
         else:
             print(train.export(args.tracking_uri, splits, args.out))
+    elif args.command == "fetch":
+        _download(args.command, args.out)
     elif args.command == "report":
         from pmm import report
         from pmm.data import CSV_NAME, load

@@ -29,6 +29,8 @@ affected checks again. The review does not replace the maintainer's approval.
 
 - Never edit numbers in `results/`, `README.md` or `docs/model_card.md` by hand. They come from
   `pmm report`.
+- CI never trains on the real data. It uses the published bundle that `src/pmm/release.py` pins;
+  only the tests fit small models on invented data.
 - The test split is scored once, for the registered model only.
 - Serving must not import MLflow or need the training data.
 - Keep one purpose per change.

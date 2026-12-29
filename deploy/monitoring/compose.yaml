@@ -1,5 +1,5 @@
 # The API with Prometheus and Grafana on one machine, to watch the service and to try the alerts.
-# Run `uv run pmm export` first, then: docker compose -f deploy/monitoring/compose.yaml up --build
+# Run `uv run pmm fetch` first, then: docker compose -f deploy/monitoring/compose.yaml up --build
 # If port 8000 is taken, set PMM_PORT. All ports are bound to localhost. Grafana opens without a login, which only suits this setup.
 name: pmm
 services:

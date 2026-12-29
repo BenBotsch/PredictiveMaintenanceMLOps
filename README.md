@@ -36,6 +36,7 @@ pmm download   UCI archive, checked against a pinned SHA-256
 pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registered
                and gets the alias "champion" only if it is at least as good as the current one
 pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
+pmm fetch      the published bundle instead of an own training, checked against a pinned SHA-256
 pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
 pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
 pmm evaluate   precision and recall on labelled readings against the test metrics
@@ -72,6 +73,8 @@ flowchart LR
     B -->|4 runs| C[(MLflow registry)]
     C -->|alias champion| D[pmm export]
     D --> E[bundle/: model, threshold, metrics, drift reference]
+    E -->|published by hand| R[(GitHub release)]
+    R -->|pmm fetch, SHA-256| E
     E --> F[pmm serve / Docker]
     E --> G[pmm report]
     F --> H["/predict /drift /metrics"]
@@ -97,6 +100,9 @@ Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`
 `pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
 `pmm evaluate <csv>` check later readings against the exported bundle.
 
+To serve the published model without training, `uv run pmm fetch` replaces the download, training
+and export: it loads the bundle from the [model release](#publishing-a-model) into `bundle/`.
+
 ```sh
 docker build -t pmm .
 docker run --rm -p 8000:8000 pmm
@@ -107,7 +113,7 @@ curl -s http://127.0.0.1:8000/metrics | grep pmm_
 ```
 
 ```json
-{"model_version": "1", "threshold": 0.781,
+{"model_version": "2", "threshold": 0.781,
  "predictions": [{"failure_probability": 0.999906, "failure": true}]}
 ```
 
@@ -293,7 +299,7 @@ request rate, latency percentiles, the share of 5xx answers, drift per input, pr
 and the firing alerts.
 
 ```sh
-uv run pmm export
+uv run pmm fetch     # or pmm export for your own model
 docker compose -f deploy/monitoring/compose.yaml up --build   # set PMM_PORT if 8000 is taken
 ```
 
@@ -354,7 +360,7 @@ at the served threshold and puts precision, recall, F1, PR-AUC and ROC-AUC next 
 metrics in the bundle, precision and recall with a 95 % Wilson interval on both sides. The test split with every torque reading raised by 8 Nm gives:
 
 ```text
-1500 readings, model version 1, threshold 0.781
+1500 readings, model version 2, threshold 0.781
 failures found 40, missed 11, false alarms 107, correctly passed 1342
 
 metric       here  95 % interval    test  95 % interval
@@ -411,8 +417,8 @@ Measured in-process with `TestClient` on the development machine (50 repeats):
 
 | Batch | Median | p95 |
 | ---: | ---: | ---: |
-| 1 | 12.2 ms | 14.8 ms |
-| 1,000 | 22.6 ms | 32.2 ms |
+| 1 | 15.1 ms | 18.0 ms |
+| 1,000 | 27.2 ms | 35.0 ms |
 
 Scoring 1,000 readings takes only about twice as long as scoring one, so the fixed cost per
 request dominates; clients should send batches.
@@ -451,7 +457,7 @@ docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
   network access.
 
 ```bash
-uv run pmm export && docker build -t pmm:0.4.1 .
+uv run pmm fetch && docker build -t pmm:0.4.1 .
 kind create cluster --name pmm && kind load docker-image pmm:0.4.1 --name pmm
 helm install pmm deploy/helm/pmm --wait
 kubectl port-forward svc/pmm-api 8000:8000
@@ -483,7 +489,7 @@ AWS account yet. There is no load balancer and no TLS, so this is for trying the
 production. A running task and its public address cost money; check the current prices first.
 
 ```bash
-uv run pmm export && docker build --platform linux/amd64 -t pmm:0.4.1 .
+uv run pmm fetch && docker build --platform linux/amd64 -t pmm:0.4.1 .
 export AWS_DEFAULT_REGION=eu-central-1                  # the region of the Terraform files
 aws ssm put-parameter --name /pmm/api-key --type SecureString --value <key>
 export TF_VAR_api_key_parameter_arn=$(aws ssm get-parameter --name /pmm/api-key \
@@ -534,18 +540,40 @@ When done, run `terraform destroy` and delete the parameter with
   and a dark theme as transparent SVG and PNG, with colours checked for colour-vision deficiencies.
   A new training run updates them with one command, and CI checks them with `figkit check`.
 
+## Publishing a model
+
+CI never trains on the real data. It fetches the bundle of a GitHub release whose version and
+SHA-256 are pinned in `src/pmm/release.py`, so CI tests the same file that everyone else gets, and
+a new model reaches it only through a commit. To publish the current champion:
+
+1. Run `pmm train`, `pmm export` and `pmm report` locally and check the results. A training that
+   does not beat the champion registers a version but does not change the exported one.
+2. Put the version and the output of `sha256sum bundle/*` into `src/pmm/release.py` and commit it
+   together with the regenerated results. A test compares the version with `results/report.json`.
+3. Tag that commit and create the release before pushing the branch, because CI needs the files.
+   `--latest=false` keeps the application release as the latest one:
+
+   ```sh
+   git tag model-v<version> && git push origin model-v<version>
+   gh release create model-v<version> bundle/model.skops bundle/metadata.json \
+     --verify-tag --latest=false --title "Model <version>" --notes "<what changed>"
+   ```
+
+Never replace the files of a model release; publish a new version instead.
+
 ## Layout
 
 ```text
-src/pmm/       data, model, train (MLflow), bundle, drift, outcomes, api, report, figures, cli
+src/pmm/       data, model, train (MLflow), bundle, release, drift, outcomes, api, report,
+               figures, cli
 tests/         unit tests and an end-to-end test on invented data
 results/       training run, report summary and Markdown tables
 docs/          model card, figures for the README and the web (see docs/figures/README.md)
 Dockerfile     serving image, non-root
 deploy/        Helm chart with Prometheus, Terraform, offline bundle
-.github/       CI: lint, types, tests with coverage; then the full pipeline on the real data up
-               to the report, drift and evaluate on the test split and requests against the
-               running container, and a vulnerability scan of the image; Dependabot
+.github/       CI: lint, types, tests with coverage; then the published model on the real data:
+               drift and evaluate on the test split, requests against the running container and
+               a vulnerability scan of the image; no training; Dependabot
 ```
 
 ## Data and citation

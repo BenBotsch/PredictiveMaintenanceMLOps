@@ -18,6 +18,8 @@ from sklearn.model_selection import train_test_split
 URL = "https://archive.ics.uci.edu/static/public/601/ai4i+2020+predictive+maintenance+dataset.zip"
 ZIP_SHA256 = "f601f14294bcf190f9d720676b7f0aea46a26cde9ab8ebc7b4f8174d9d26b252"
 CSV_NAME = "ai4i2020.csv"
+# Of the extracted file, so that a copy from an earlier run or a cache is checked as well.
+CSV_SHA256 = "dc6630cd9b1f0f853922fad78a1b6436570d3f1ec863f1dd5c4340ac56bc8a8e"
 
 COLUMNS = {
     "Type": "type",
@@ -59,13 +61,15 @@ def download(root: Path, client: httpx.Client | None = None) -> Path:
     """Download the archive, check its SHA-256 and extract the CSV into ``root``.
 
     Returns:
-        The path of the CSV; an existing file is kept.
+        The path of the CSV; an existing file is kept if it is the pinned one.
 
     Raises:
-        DatasetError: If the archive does not match its pinned SHA-256.
+        DatasetError: If the archive or an existing CSV does not match its pinned SHA-256.
     """
     target = root / CSV_NAME
     if target.is_file():
+        if hashlib.sha256(target.read_bytes()).hexdigest() != CSV_SHA256:
+            raise DatasetError(f"{target} does not match its pinned SHA-256; delete it to reload")
         return target
     own = client is None
     client = client or httpx.Client(timeout=60, follow_redirects=True)

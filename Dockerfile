@@ -1,5 +1,5 @@
 # Serving image: the API with one exported bundle, without MLflow or the training data.
-# Build after `pmm export`, so that bundle/ exists.
+# Build after `pmm fetch` or `pmm export`, so that bundle/ exists.
 # A stage of its own, so that Dependabot sees new uv versions.
 FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 

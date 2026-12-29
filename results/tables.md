@@ -28,5 +28,5 @@ Test split: 1,500 rows, 51 failures, threshold 0.781, 1,000 stratified bootstrap
 
 | Batch | Median | p95 |
 | ---: | ---: | ---: |
-| 1 | 12.2 ms | 14.8 ms |
-| 1,000 | 22.6 ms | 32.2 ms |
+| 1 | 15.1 ms | 18.0 ms |
+| 1,000 | 27.2 ms | 35.0 ms |
