@@ -1,5 +1,5 @@
 {
-  "model_version": "1",
+  "model_version": "2",
   "threshold": 0.7809,
   "test_rows": 1500,
   "test_failures": 51,
@@ -137,13 +137,13 @@
   "latency": [
     {
       "batch": 1,
-      "median_ms": 12.18,
-      "p95_ms": 14.79
+      "median_ms": 15.11,
+      "p95_ms": 18.01
     },
     {
       "batch": 1000,
-      "median_ms": 22.61,
-      "p95_ms": 32.25
+      "median_ms": 27.19,
+      "p95_ms": 35.01
     }
   ]
 }

@@ -94,7 +94,7 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _write_atomic(path: Path, write: Callable[[Path], object]) -> None:
+def write_atomic(path: Path, write: Callable[[Path], object]) -> None:
     """Write to a temporary file next to ``path`` and rename it, so no reader sees half a file."""
     temporary = path.with_name(path.name + ".tmp")
     try:
@@ -111,10 +111,10 @@ def save(directory: Path, model: Pipeline, metadata: Metadata) -> Path:
     is detected by :func:`load` instead of serving a model with the wrong metadata.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    _write_atomic(directory / MODEL_FILE, lambda path: skops.io.dump(model, path))
+    write_atomic(directory / MODEL_FILE, lambda path: skops.io.dump(model, path))
     metadata = replace(metadata, model_sha256=_sha256(directory / MODEL_FILE))
     text = json.dumps(asdict(metadata), indent=2) + "\n"
-    _write_atomic(directory / METADATA_FILE, lambda path: path.write_text(text, encoding="utf-8"))
+    write_atomic(directory / METADATA_FILE, lambda path: path.write_text(text, encoding="utf-8"))
     return directory
 
 

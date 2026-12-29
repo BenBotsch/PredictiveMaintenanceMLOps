@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packs everything an installation without network needs: images, chart, installer, checksums.
-# Run on a machine with network after `uv run pmm export`. Usage: pack.sh <output directory>
+# Run on a machine with network after `uv run pmm fetch` or `pmm export`. Usage: pack.sh <output directory>
 set -euo pipefail
 
 out=${1:?usage: pack.sh <output directory>}

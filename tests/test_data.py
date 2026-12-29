@@ -54,6 +54,23 @@ def test_download_refuses_a_changed_archive(tmp_path: Path) -> None:
     assert not (tmp_path / data.CSV_NAME).exists()
 
 
+def test_download_keeps_an_existing_file_only_if_it_is_the_pinned_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise AssertionError(f"unexpected request to {request.url}")
+
+    offline = httpx.Client(transport=httpx.MockTransport(refuse))
+    path = tmp_path / data.CSV_NAME
+    path.write_text(HEADER, encoding="utf-8")
+
+    with pytest.raises(DatasetError, match="SHA-256"):
+        download(tmp_path, offline)
+
+    monkeypatch.setattr(data, "CSV_SHA256", hashlib.sha256(path.read_bytes()).hexdigest())
+    assert download(tmp_path, offline) == path
+
+
 def test_failure_modes_never_reach_the_features(tmp_path: Path) -> None:
     path = tmp_path / data.CSV_NAME
     path.write_text(HEADER + "1,M1,M,298.1,308.6,1551,42.8,0,1,1,0,0,0,0\n", encoding="utf-8")
