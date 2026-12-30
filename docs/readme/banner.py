@@ -12,8 +12,6 @@ import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from matplotlib.patches import FancyBboxPatch
 
-TITLE = "Predictive Maintenance"
-SUBTITLE = "The whole lifecycle of a small model, from data to monitoring"
 STEPS = (
     ("Pin", "UCI archive\nwith SHA-256"),
     ("Train", "MLflow runs,\none champion"),
@@ -23,7 +21,7 @@ STEPS = (
 )
 # FigureKit pads the drawing to its web width, so the data units here are inches.
 WIDTH = figkit.WEB_WIDTH - 0.32
-HEIGHT = 2.1
+HEIGHT = 1.22
 GAP = 0.12
 
 
@@ -33,8 +31,6 @@ def banner(theme: figkit.Theme) -> Figure:
     axes = figure.add_axes((0, 0, 1, 1))
     axes.set(xlim=(0, WIDTH), ylim=(0, HEIGHT))
     axes.axis("off")
-    axes.text(0.02, 1.88, TITLE, fontsize=23, fontweight="bold", color=theme.ink, va="center")
-    axes.text(0.02, 1.52, SUBTITLE, fontsize=11, color=theme.secondary, va="center")
     width = (WIDTH - (len(STEPS) - 1) * GAP) / len(STEPS)
     for index, (name, detail) in enumerate(STEPS):
         left = index * (width + GAP)
