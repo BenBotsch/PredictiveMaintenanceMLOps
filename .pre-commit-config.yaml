@@ -5,9 +5,9 @@ repos:
     hooks:
       # Generated figures stay as matplotlib writes them: its SVG path lines end with a space.
       - id: end-of-file-fixer
-        exclude: ^docs/figures/.*\.svg$
+        exclude: ^docs/(figures|readme)/.*\.svg$
       - id: trailing-whitespace
-        exclude: ^docs/figures/.*\.svg$
+        exclude: ^docs/(figures|readme)/.*\.svg$
       - id: check-yaml
       - id: check-toml
       - id: check-added-large-files
