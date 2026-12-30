@@ -5,17 +5,20 @@
 **From a pinned dataset to a monitored API: the whole lifecycle of a small model.**
 
 [![CI](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/actions/workflows/ci.yml)
-![Python 3.12](https://img.shields.io/badge/python-3.12-blue)
+[![Release](https://img.shields.io/github/v/tag/BenBotsch/PredictiveMaintenanceMLOps?label=release&sort=semver&filter=v*)](https://github.com/BenBotsch/PredictiveMaintenanceMLOps/releases)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776ab?logo=python&logoColor=white)
+![scikit-learn models](https://img.shields.io/badge/scikit--learn-models-f7931e?logo=scikitlearn&logoColor=white)
+![MLflow registry](https://img.shields.io/badge/MLflow-registry-0194e2?logo=mlflow&logoColor=white)
+![FastAPI API](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)
+![Docker image](https://img.shields.io/badge/Docker-image-2496ed?logo=docker&logoColor=white)
+![Prometheus metrics](https://img.shields.io/badge/Prometheus-metrics-e6522c?logo=prometheus&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
-![mypy: strict](https://img.shields.io/badge/mypy-strict-blue)
 
-[Use cases](#use-cases) · [Architecture](#architecture) · [Quick start](#quick-start) · [Results](#results) ·
-[Drift](#drift) · [Monitoring](#monitoring-and-load) · [AWS](#aws) · [Limits](#what-these-numbers-do-and-do-not-say) · [Model card](docs/model_card.md)
+[Case study](https://portfolio.bennybotsch.workers.dev/en/projects/predictive-maintenance-mlops/) · [Model card](docs/model_card.md) · [All tables](results/tables.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
-  <img alt="Test PR-AUC 0.88 (95% interval 0.80 to 0.95), 37 of 51 failures found with 2 false alarms on 1,500 unseen operations, drift alert at PSI 0.59 for a torque sensor shifted by 8 Nm." src="docs/figures/card.png">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.svg">
+  <img src="docs/readme/banner.svg" alt="Five steps: pin the UCI archive with SHA-256, train with MLflow runs and one champion, export one bundle without pickle, serve it with FastAPI in Docker, monitor drift, alerts and outcomes.">
 </picture>
 
 </div>
@@ -31,20 +34,39 @@ The case study with context and results is on [my portfolio](https://portfolio.b
 To build the same path around your own data, start from
 [MLOpsTemplate](https://github.com/BenBotsch/MLOpsTemplate).
 
-```text
-pmm download   UCI archive, checked against a pinned SHA-256
-pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registered
-               and gets the alias "champion" only if it is at least as good as the current one
-pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
-pmm fetch      the published bundle instead of an own training, checked against a pinned SHA-256
-pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
-pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
-pmm evaluate   precision and recall on labelled readings against the test metrics
-pmm loadtest   requests per second and latency percentiles of a running API
-docker build   serving image without MLflow, matplotlib and training data
-```
+## Contents
 
-## Use cases
+- [Overview](#overview)
+- [How it works](#how-it-works)
+  - [Design decisions](#design-decisions)
+- [Installation](#installation)
+- [Usage](#usage)
+  - [Train your own model](#train-your-own-model) ·
+    [Serve the published model](#serve-the-published-model)
+- [Results](#results)
+  - [Model selection](#model-selection) ·
+    [Test metrics with uncertainty](#test-metrics-with-uncertainty) ·
+    [Errors at the served threshold](#errors-at-the-served-threshold) ·
+    [Which failures are found](#which-failures-are-found) ·
+    [What the model uses](#what-the-model-uses) · [Drift](#drift) · [Load test](#load-test)
+- [Operation](#operation)
+  - [Operating the API](#operating-the-api) · [Monitoring](#monitoring) ·
+    [Observability](#observability) · [Performance on labelled data](#performance-on-labelled-data) ·
+    [Publishing a model](#publishing-a-model)
+- [Deployment](#deployment)
+  - [Kubernetes](#kubernetes) · [AWS](#aws)
+- [Limits](#limits)
+- [Project layout](#project-layout)
+- [Development](#development)
+- [Data and citation](#data-and-citation)
+- [License](#license)
+
+## Overview
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/card-dark.png">
+  <img alt="Test PR-AUC 0.88 (95% interval 0.80 to 0.95), 37 of 51 failures found with 2 false alarms on 1,500 unseen operations, drift alert at PSI 0.59 for a torque sensor shifted by 8 Nm." src="docs/figures/card.png">
+</picture>
 
 | Question | Answered by |
 | --- | --- |
@@ -56,7 +78,7 @@ docker build   serving image without MLflow, matplotlib and training data
 
 The data is synthetic, so this shows the path to production and not a model for a real machine.
 
-## Architecture
+## How it works
 
 <p><strong>From pinned data to a monitored API.</strong> Training writes to MLflow, serving reads only the exported bundle.</p>
 <picture>
@@ -81,24 +103,73 @@ flowchart LR
     G --> I[results/ and docs/figures/]
 ```
 
-## Quick start
+Each step is one command:
 
-Needs [uv](https://docs.astral.sh/uv/) and, for the container, Docker.
+```text
+pmm download   UCI archive, checked against a pinned SHA-256
+pmm train      4 candidates as MLflow runs; best by validation PR-AUC is registered
+               and gets the alias "champion" only if it is at least as good as the current one
+pmm export     champion + threshold + drift reference -> bundle/ (skops, no pickle)
+pmm fetch      the published bundle instead of an own training, checked against a pinned SHA-256
+pmm report     evaluation of the bundle -> results/ (JSON, Markdown tables), docs/ (figures)
+pmm serve      FastAPI on bundle/: /predict, /drift, /metadata, /health, /ready, /metrics
+pmm evaluate   precision and recall on labelled readings against the test metrics
+pmm loadtest   requests per second and latency percentiles of a running API
+docker build   serving image without MLflow, matplotlib and training data
+```
+
+### Design decisions
+
+- **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
+  The image installs only the main dependencies and reads the bundle: model, threshold, test
+  metrics with the counts behind them, library versions and drift reference.
+- **Library versions travel with the model.** The bundle records the scikit-learn that fitted the
+  model and the numpy and skops that wrote the file. Loading it with other versions logs a
+  `library_mismatch` warning. A bundle from before these fields is rejected; `pmm export`
+  writes a new one.
+- **A bundle is whole or rejected.** Each file is written next to its target and then renamed, and
+  the metadata holds the SHA-256 of the model file. Loading refuses a model that does not match.
+- **skops instead of pickle.** Loading a bundle runs no code beyond an explicit list of trusted
+  types (the feature function and the boosting trees).
+- **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
+  alias, so serving never silently gets worse. A test retrains on noisy data to check that.
+- **Strict input validation.** Unknown fields, impossible values and `/predict` batches over 1,000
+  readings are rejected with 422.
+- **Report from the bundle.** `pmm report` evaluates exactly what is served, not the training run,
+  and reproduces the test metrics in the bundle to the last digit.
+- **Figures as code.** Every image is rendered from the report data with
+  [FigureKit](https://github.com/BenBotsch/FigureKit), the figure style of all my projects: a light
+  and a dark theme as transparent SVG and PNG, with colours checked for colour-vision deficiencies.
+  A new training run updates them with one command, and CI checks them with `figkit check`.
+
+## Installation
+
+You need Git, [uv](https://docs.astral.sh/uv/) and, for the container, Docker.
 
 ```sh
+git clone https://github.com/BenBotsch/PredictiveMaintenanceMLOps.git
+cd PredictiveMaintenanceMLOps
 uv sync
+```
+
+## Usage
+
+### Train your own model
+
+```sh
 uv run pmm download
 uv run pmm train          # MLflow tracking and registry in mlflow.db
 uv run pmm export         # writes bundle/
 uv run pmm report         # writes results/ and docs/figures/
 uv run pmm serve          # http://127.0.0.1:8000/docs
-uv run pytest --cov       # runs on invented data, no download needed
 ```
 
 Inspect the runs with `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db`. A second
 `pmm train` registers a new version and keeps the champion unless the new one is at least as good.
 `pmm report --no-figures` writes only the JSON and Markdown results. `pmm drift <csv>` and
 `pmm evaluate <csv>` check later readings against the exported bundle.
+
+### Serve the published model
 
 To serve the published model without training, `uv run pmm fetch` replaces the download, training
 and export: it loads the bundle from the [model release](#publishing-a-model) into `bundle/`.
@@ -116,9 +187,6 @@ curl -s http://127.0.0.1:8000/metrics | grep pmm_
 {"model_version": "2", "threshold": 0.781,
  "predictions": [{"failure_probability": 0.999906, "failure": true}]}
 ```
-
-For local checks before a commit: `uv run pre-commit install` runs Ruff, the formatter, mypy and
-`figkit check` on every commit.
 
 ## Results
 
@@ -241,26 +309,7 @@ from it. Torque enters both power and the product of wear and torque, which deci
 that is why it matters most. The
 product type changes the overstrain limit only slightly and contributes almost nothing.
 
-## What these numbers do and do not say
-
-AI4I 2020 is synthetic. Its failures come from fixed rules on exactly the quantities the features
-compute (power outside a band, a small temperature gap at low speed, wear times torque above a
-limit), plus random failures that no input can predict. The gain from the features therefore shows
-that the right physical quantities matter; it does not show how much they would help on a real
-machine, where failure mechanisms are unknown, overlap and drift.
-
-- The five failure-mode columns (TWF, HDF, PWF, OSF, RNF) are dropped before training, because they
-  define the target. The report reads them only to break the test result down.
-- 51 test failures are few. The intervals above are honest about that; differences of a few points
-  between candidates or runs are within noise.
-- The predicted probabilities are not calibrated: at 3.4 % prevalence almost every score is close
-  to 0, so a reliability curve has nothing to show. Use the scores to rank and the threshold to
-  decide, not as a probability of failure.
-- Random and unlabelled failures set a ceiling on recall that no model on these inputs can pass.
-
-The [model card](docs/model_card.md) sums up purpose, data, metrics and limits in one place.
-
-## Drift
+### Drift
 
 <p><strong>A miscalibrated torque sensor raises a drift alert.</strong> Population stability index per input against the training data, log scale.</p>
 <picture>
@@ -292,7 +341,49 @@ windows or a range check instead.
 
 The check only sees the inputs. Whether the model still predicts well needs labels.
 
-## Monitoring and load
+### Load test
+
+```sh
+uv run pmm loadtest --url http://127.0.0.1:8000 --note "how the server was set up"
+```
+
+Each level is a closed loop with 1, 4, 16 and 64 clients. The command writes requests per second and
+p50, p95 and p99 as seen by the client to `results/loadtest.json` and `.md`, and draws
+`docs/figures/loadtest.svg`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/loadtest-dark.svg">
+  <img src="docs/figures/loadtest.svg" alt="Throughput stays near 90 requests per second from 4 to 64 clients while the p95 latency grows from 58 to 807 milliseconds.">
+</picture>
+
+| Concurrent clients | Requests/s | p50 ms | p95 ms | p99 ms | Errors |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 122.5 | 7.8 | 10.3 | 14.6 | 0 |
+| 4 | 93.0 | 42.2 | 58.2 | 70.9 | 0 |
+| 16 | 94.9 | 169.0 | 207.7 | 240.1 | 0 |
+| 64 | 90.9 | 705.0 | 807.2 | 857.1 | 0 |
+
+Measured on a developer machine with the API container limited to one CPU and 512 MB, one reading
+per request and the client on the same machine, 30 s per level. A single client gets 122 requests per
+second; with 4 and more clients the one CPU serves about 90 and the rest waits in the queue, so p95 passes the 250 ms of the latency alert somewhere
+between 16 and 64 clients. These numbers describe this setup, not a cluster.
+
+## Operation
+
+### Operating the API
+
+- `PMM_API_KEY`: if set, `/predict`, `/drift`, `/metadata` and `/metrics` need the key in the
+  `X-API-Key` header; without it the API is open. `/health` (process is up) and `/ready` (the model
+  can score a reading, else 503) never need a key, so probes work. A Prometheus scraper has to send
+  the header too. TLS and rate limiting belong to a reverse proxy in front of the container.
+- Request bodies over 2 MiB get 413; `/drift` takes up to 10,000 readings per request.
+- `PMM_LOG_LEVEL` sets the log level (default `INFO`).
+
+```sh
+docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
+```
+
+### Monitoring
 
 One command starts the API (limited to one CPU) with Prometheus and Grafana. The dashboard shows
 request rate, latency percentiles, the share of 5xx answers, drift per input, predicted failures
@@ -324,34 +415,40 @@ that already runs in the cluster.
 Its panels need a data source with the UID `prometheus` that scrapes the API as `job="pmm"`, as the
 chart's own Prometheus does; with another setup, adjust those two or the panels stay empty.
 
-### Load test
+### Observability
 
-```sh
-uv run pmm loadtest --url http://127.0.0.1:8000 --note "how the server was set up"
+The API exposes Prometheus metrics at `/metrics` and writes one JSON line per request, including
+requests that end in a 500.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `pmm_requests_total` | counter | requests by method (`other` if not a standard one), route template and status |
+| `pmm_request_duration_seconds` | histogram | latency by route |
+| `pmm_readings_scored_total` | counter | readings scored by `/predict` |
+| `pmm_failures_predicted_total` | counter | readings above the threshold |
+| `pmm_drift_psi` | gauge | PSI per feature of the last `/drift` batch |
+| `pmm_model_info` | info | name, version and MLflow run of the served model |
+
+```json
+{"event": "request", "request_id": "3f2c9a…", "method": "POST", "route": "/predict", "status": 200, "duration_ms": 11.8}
 ```
 
-Each level is a closed loop with 1, 4, 16 and 64 clients. The command writes requests per second and
-p50, p95 and p99 as seen by the client to `results/loadtest.json` and `.md`, and draws
-`docs/figures/loadtest.svg`.
+Routes are logged and labelled by their template, never by the raw path, so unknown URLs cannot
+blow up the label set. A client's `X-Request-ID` is passed through if it is 1 to 64 characters of
+`A-Z a-z 0-9 - _ .`, otherwise the API generates one; either way it comes back in the response
+header. Readings and predictions are never logged.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/loadtest-dark.svg">
-  <img src="docs/figures/loadtest.svg" alt="Throughput stays near 90 requests per second from 4 to 64 clients while the p95 latency grows from 58 to 807 milliseconds.">
-</picture>
+Measured in-process with `TestClient` on the development machine (50 repeats):
 
-| Concurrent clients | Requests/s | p50 ms | p95 ms | p99 ms | Errors |
-| ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 122.5 | 7.8 | 10.3 | 14.6 | 0 |
-| 4 | 93.0 | 42.2 | 58.2 | 70.9 | 0 |
-| 16 | 94.9 | 169.0 | 207.7 | 240.1 | 0 |
-| 64 | 90.9 | 705.0 | 807.2 | 857.1 | 0 |
+| Batch | Median | p95 |
+| ---: | ---: | ---: |
+| 1 | 15.1 ms | 18.0 ms |
+| 1,000 | 27.2 ms | 35.0 ms |
 
-Measured on a developer machine with the API container limited to one CPU and 512 MB, one reading
-per request and the client on the same machine, 30 s per level. A single client gets 122 requests per
-second; with 4 and more clients the one CPU serves about 90 and the rest waits in the queue, so p95 passes the 250 ms of the latency alert somewhere
-between 16 and 64 clients. These numbers describe this setup, not a cluster.
+Scoring 1,000 readings takes only about twice as long as scoring one, so the fixed cost per
+request dominates; clients should send batches.
 
-## Performance on labelled data
+### Performance on labelled data
 
 `pmm evaluate <csv>` scores readings for which it is known whether the machine failed. The CSV has
 the columns that `pmm drift` reads plus `failure` with 0 or 1; further columns are ignored, and a
@@ -390,53 +487,30 @@ Read the result with these limits:
 
 Collecting the labels and scheduling the run are up to the system around the model.
 
-## Observability
+### Publishing a model
 
-The API exposes Prometheus metrics at `/metrics` and writes one JSON line per request, including
-requests that end in a 500.
+CI never trains on the real data. It fetches the bundle of a GitHub release whose version and
+SHA-256 are pinned in `src/pmm/release.py`, so CI tests the same file that everyone else gets, and
+a new model reaches it only through a commit. To publish the current champion:
 
-| Metric | Type | Meaning |
-| --- | --- | --- |
-| `pmm_requests_total` | counter | requests by method (`other` if not a standard one), route template and status |
-| `pmm_request_duration_seconds` | histogram | latency by route |
-| `pmm_readings_scored_total` | counter | readings scored by `/predict` |
-| `pmm_failures_predicted_total` | counter | readings above the threshold |
-| `pmm_drift_psi` | gauge | PSI per feature of the last `/drift` batch |
-| `pmm_model_info` | info | name, version and MLflow run of the served model |
+1. Run `pmm train`, `pmm export` and `pmm report` locally and check the results. A training that
+   does not beat the champion registers a version but does not change the exported one.
+2. Put the version and the output of `sha256sum bundle/*` into `src/pmm/release.py` and commit it
+   together with the regenerated results. A test compares the version with `results/report.json`.
+3. Tag that commit and create the release before pushing the branch, because CI needs the files.
+   `--latest=false` keeps the application release as the latest one:
 
-```json
-{"event": "request", "request_id": "3f2c9a…", "method": "POST", "route": "/predict", "status": 200, "duration_ms": 11.8}
-```
+   ```sh
+   git tag model-v<version> && git push origin model-v<version>
+   gh release create model-v<version> bundle/model.skops bundle/metadata.json \
+     --verify-tag --latest=false --title "Model <version>" --notes "<what changed>"
+   ```
 
-Routes are logged and labelled by their template, never by the raw path, so unknown URLs cannot
-blow up the label set. A client's `X-Request-ID` is passed through if it is 1 to 64 characters of
-`A-Z a-z 0-9 - _ .`, otherwise the API generates one; either way it comes back in the response
-header. Readings and predictions are never logged.
+Never replace the files of a model release; publish a new version instead.
 
-Measured in-process with `TestClient` on the development machine (50 repeats):
+## Deployment
 
-| Batch | Median | p95 |
-| ---: | ---: | ---: |
-| 1 | 15.1 ms | 18.0 ms |
-| 1,000 | 27.2 ms | 35.0 ms |
-
-Scoring 1,000 readings takes only about twice as long as scoring one, so the fixed cost per
-request dominates; clients should send batches.
-
-## Operating the API
-
-- `PMM_API_KEY`: if set, `/predict`, `/drift`, `/metadata` and `/metrics` need the key in the
-  `X-API-Key` header; without it the API is open. `/health` (process is up) and `/ready` (the model
-  can score a reading, else 503) never need a key, so probes work. A Prometheus scraper has to send
-  the header too. TLS and rate limiting belong to a reverse proxy in front of the container.
-- Request bodies over 2 MiB get 413; `/drift` takes up to 10,000 readings per request.
-- `PMM_LOG_LEVEL` sets the log level (default `INFO`).
-
-```sh
-docker run --rm -p 8000:8000 -e PMM_API_KEY=change-me pmm
-```
-
-## Kubernetes
+### Kubernetes
 
 `deploy/` installs the API on Kubernetes. Nothing here changes the serving image.
 
@@ -466,7 +540,7 @@ kubectl port-forward svc/pmm-api 8000:8000
 CI installs the chart into a kind cluster, sends a request and waits until Prometheus reports a
 scraped target of each of the two pods as up.
 
-## AWS
+### AWS
 
 `deploy/aws/` describes the API as one Fargate service: an ECR repository, the service with a
 health check on `/ready`, CloudWatch logs, an alarm on 5xx answers and one on the p95 latency of
@@ -516,52 +590,26 @@ aws ec2 describe-network-interfaces --network-interface-ids "$eni" \
 When done, run `terraform destroy` and delete the parameter with
 `aws ssm delete-parameter --name /pmm/api-key`.
 
-## Design decisions
+## Limits
 
-- **Serving without MLflow.** MLflow is in the `train` dependency group, the figure tools in `report`.
-  The image installs only the main dependencies and reads the bundle: model, threshold, test
-  metrics with the counts behind them, library versions and drift reference.
-- **Library versions travel with the model.** The bundle records the scikit-learn that fitted the
-  model and the numpy and skops that wrote the file. Loading it with other versions logs a
-  `library_mismatch` warning. A bundle from before these fields is rejected; `pmm export`
-  writes a new one.
-- **A bundle is whole or rejected.** Each file is written next to its target and then renamed, and
-  the metadata holds the SHA-256 of the model file. Loading refuses a model that does not match.
-- **skops instead of pickle.** Loading a bundle runs no code beyond an explicit list of trusted
-  types (the feature function and the boosting trees).
-- **Promotion by rule, not by hand.** A worse retraining is registered but does not move the
-  alias, so serving never silently gets worse. A test retrains on noisy data to check that.
-- **Strict input validation.** Unknown fields, impossible values and `/predict` batches over 1,000
-  readings are rejected with 422.
-- **Report from the bundle.** `pmm report` evaluates exactly what is served, not the training run,
-  and reproduces the test metrics in the bundle to the last digit.
-- **Figures as code.** Every image is rendered from the report data with
-  [FigureKit](https://github.com/BenBotsch/FigureKit), the figure style of all my projects: a light
-  and a dark theme as transparent SVG and PNG, with colours checked for colour-vision deficiencies.
-  A new training run updates them with one command, and CI checks them with `figkit check`.
+AI4I 2020 is synthetic. Its failures come from fixed rules on exactly the quantities the features
+compute (power outside a band, a small temperature gap at low speed, wear times torque above a
+limit), plus random failures that no input can predict. The gain from the features therefore shows
+that the right physical quantities matter; it does not show how much they would help on a real
+machine, where failure mechanisms are unknown, overlap and drift.
 
-## Publishing a model
+- The five failure-mode columns (TWF, HDF, PWF, OSF, RNF) are dropped before training, because they
+  define the target. The report reads them only to break the test result down.
+- 51 test failures are few. The intervals above are honest about that; differences of a few points
+  between candidates or runs are within noise.
+- The predicted probabilities are not calibrated: at 3.4 % prevalence almost every score is close
+  to 0, so a reliability curve has nothing to show. Use the scores to rank and the threshold to
+  decide, not as a probability of failure.
+- Random and unlabelled failures set a ceiling on recall that no model on these inputs can pass.
 
-CI never trains on the real data. It fetches the bundle of a GitHub release whose version and
-SHA-256 are pinned in `src/pmm/release.py`, so CI tests the same file that everyone else gets, and
-a new model reaches it only through a commit. To publish the current champion:
+The [model card](docs/model_card.md) sums up purpose, data, metrics and limits in one place.
 
-1. Run `pmm train`, `pmm export` and `pmm report` locally and check the results. A training that
-   does not beat the champion registers a version but does not change the exported one.
-2. Put the version and the output of `sha256sum bundle/*` into `src/pmm/release.py` and commit it
-   together with the regenerated results. A test compares the version with `results/report.json`.
-3. Tag that commit and create the release before pushing the branch, because CI needs the files.
-   `--latest=false` keeps the application release as the latest one:
-
-   ```sh
-   git tag model-v<version> && git push origin model-v<version>
-   gh release create model-v<version> bundle/model.skops bundle/metadata.json \
-     --verify-tag --latest=false --title "Model <version>" --notes "<what changed>"
-   ```
-
-Never replace the files of a model release; publish a new version instead.
-
-## Layout
+## Project layout
 
 ```text
 src/pmm/       data, model, train (MLflow), bundle, release, drift, outcomes, api, report,
@@ -575,6 +623,15 @@ deploy/        Helm chart with Prometheus, Terraform, offline bundle
                drift and evaluate on the test split, requests against the running container and
                a vulnerability scan of the image; no training; Dependabot
 ```
+
+## Development
+
+```sh
+uv run pytest --cov              # runs on invented data, no download needed
+uv run pre-commit install        # Ruff, the formatter, mypy and figkit check on every commit
+```
+
+The rules for contributors and coding agents are in [AGENTS.md](AGENTS.md).
 
 ## Data and citation
 
